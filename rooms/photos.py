@@ -166,7 +166,8 @@ def pixels(name: str, view: View) -> np.ndarray:
 
 def save(path: Path, image: np.ndarray) -> Path:
     path.parent.mkdir(parents=True, exist_ok=True)
-    cv2.imencode(path.suffix, image, [cv2.IMWRITE_JPEG_QUALITY, 90])[1].tofile(path)
+    settings = [cv2.IMWRITE_JPEG_QUALITY, 90] if path.suffix.lower() in (".jpg", ".jpeg") else []
+    cv2.imencode(path.suffix, image, settings)[1].tofile(path)
     return path
 
 
