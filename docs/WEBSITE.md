@@ -34,6 +34,19 @@ There are four kinds: **work**, **exhibition** (also for projects), **artist** a
 
 If a record changed in another window meanwhile, the editor refuses to save the old copy.
 
+## Enter a set
+
+Use the editor for one record. For a full exhibition, a script in `data/` can send the records to the service, with the same addresses as the page. Each change needs the header `X-Museum: 1`.
+
+1. **Collect the sources first:** poster, wall texts, list of works, photographs. If two sources say different things, write both in the record. Do not choose one.
+2. **Do not write what no source says.** Leave the field empty. Write the sources in the field Source.
+3. **Do not use the date in a picture file as the year of a work.** For photographs on film it is the day of the scan.
+4. **Try the script on a copy:** start the service with a different `MUSEUM_DATA_ROOT` and port, and look at the pages. Then send the records to the real catalogue.
+5. **Order:** artists and spaces, then works, then the exhibition with its links and the numbers from the list of works.
+6. **Print files** are large. Send a JPEG of about 3500 pixels, and keep the print file where it is.
+7. **OneDrive:** a file can be in the cloud only, and to read it downloads all of it. Look at its size and its attributes first.
+8. **References** need a reason: a quotation in the work, its script or its wall text. Write the reason in the note. Give the ISBN or DOI if the library does not have the book.
+
 ## References to the library
 
 The museum reads the library's database file directly and cannot write to it. The library does not know the museum, and it did not change.
