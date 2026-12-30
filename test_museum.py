@@ -232,7 +232,9 @@ class Website(Place):
         super().setUp()
         self.page = self.root / "index.html"
         self.page.write_text("<!doctype html><title>Museum</title>" + " " * 2000, encoding="utf-8")
-        self.site = Museum(0, self.museum, self.page)
+        self.viewer = self.root / "viewer"
+        self.viewer.mkdir()
+        self.site = Museum(0, self.museum, self.page, self.viewer)
         self.port = self.site.server_address[1]
         threading.Thread(target=self.site.serve_forever, kwargs={"poll_interval": 0.02}, daemon=True).start()
         self.addCleanup(self.site.server_close)
@@ -296,6 +298,17 @@ class Website(Place):
             self.assertEqual(self.ask("GET", path)[0], 404)
         self.page.unlink()
         self.assertEqual(self.ask("GET", "/")[0], 503)
+
+    def test_the_viewer_is_served_in_parts(self):
+        for name in ("room.js", "splats-abc123.js", "room.js.map", "notes.txt"):
+            (self.viewer / name).write_bytes(b"export {}\n")
+        status, body, headers = self.ask("GET", "/viewer/room.js")
+        self.assertEqual((status, body, headers["Content-Type"], headers["Cache-Control"]), (200, b"export {}\n", "text/javascript; charset=utf-8", "no-cache"))
+        self.assertEqual(self.ask("GET", "/viewer/room.js", If_None_Match=headers["ETag"])[0], 304)
+        self.assertIn("immutable", self.ask("GET", "/viewer/splats-abc123.js")[2]["Cache-Control"])
+        for path in ("/viewer/other.js", "/viewer/room.js.map", "/viewer/notes.txt", "/viewer/", "/viewer/../index.html", "/viewer/..%2findex.html"):
+            with self.subTest(path):
+                self.assertEqual(self.ask("GET", path)[0], 404)
 
     def test_a_same_state_is_not_sent_twice(self):
         _, _, headers = self.ask("GET", "/api/v1/state")

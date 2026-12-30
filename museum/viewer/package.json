@@ -1,0 +1,21 @@
+{
+  "name": "swarmholler-museum-viewer",
+  "private": true,
+  "version": "1.0.0",
+  "type": "module",
+  "description": "Swarmholler Museum: the 3D rooms. Builds dist-live/room.js.",
+  "scripts": {
+    "build": "vite build",
+    "build:live": "npm run typecheck && vite build",
+    "typecheck": "tsc --noEmit -p tsconfig.json"
+  },
+  "dependencies": {
+    "@sparkjsdev/spark": "2.5.0",
+    "three": "0.188.0"
+  },
+  "devDependencies": {
+    "@types/three": "0.188.0",
+    "typescript": "^7.1.2",
+    "vite": "^8.4.4"
+  }
+}

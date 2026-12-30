@@ -22,6 +22,7 @@ HOST, PORT = "127.0.0.1", int(os.environ.get("MUSEUM_PORT", "8760"))
 API = "/api/v1"
 MOST_JSON = 8 * 1024 * 1024
 BLOCK = 1024 * 1024
+ENTRY = "room.js"
 KEPT = "private, max-age=31536000, immutable"
 ICON = re.sub(rb"\s*\n\s*", b"", (Path(__file__).with_name("frontend") / "src" / "favicon.svg").read_bytes())
 ID = r"([0-9a-f-]{36})"
@@ -31,11 +32,13 @@ class Museum(ThreadingHTTPServer):
     daemon_threads = True
     allow_reuse_address = os.name != "nt"
 
-    def __init__(self, port: int, catalogue: Catalogue, page: Path) -> None:
+    def __init__(self, port: int, catalogue: Catalogue, page: Path, viewer: Path) -> None:
         super().__init__((HOST, port), Handler)
         self.catalogue = catalogue
         self.page = page
         self.served = ServedPage()
+        self.viewer = viewer
+        self.parts: dict[str, ServedPage] = {}
         self.changing = 0
         self.counting = threading.Lock()
 
@@ -179,12 +182,21 @@ class Handler(BaseHTTPRequestHandler):
                 return self.send_file(catalogue.rooms / one[1] / one[2], f"{one[1]}-{one[2]}", "application/octet-stream")
         if path == "/favicon.svg":
             return self.reply(200, ICON, "image/svg+xml", Cache_Control="public, max-age=86400")
-        if path.startswith("/api/") or path == "/favicon.ico":
+        if one := re.fullmatch(r"/viewer/([\w.-]+\.js)", path):
+            return self.part(one[1])
+        if path.startswith(("/api/", "/viewer/")) or path == "/favicon.ico":
             raise Refused(404, "Nothing here.")
         if not self.server.page.is_file():
             raise Refused(503, "The page is not built yet.")
         answer = self.server.served.answer(self.server.page, self.headers)
         self.reply(answer.status, answer.body, "text/html; charset=utf-8", Cache_Control="no-cache", **answer.headers)
+
+    def part(self, name: str) -> None:
+        file = self.server.viewer / name
+        if not file.is_file():
+            raise Refused(404, "Nothing here.")
+        answer = self.server.parts.setdefault(name, ServedPage()).answer(file, self.headers)
+        self.reply(answer.status, answer.body, "text/javascript; charset=utf-8", Cache_Control="no-cache" if name == ENTRY else KEPT, **answer.headers)
 
     def found(self, body: bytes | None, mime: str) -> None:
         if body is None:
@@ -214,7 +226,7 @@ def serve(port: int = PORT) -> None:
     logs.mkdir(parents=True, exist_ok=True)
     logging.basicConfig(filename=logs / "museum.log", level=logging.INFO, format="%(asctime)s %(message)s", encoding="utf-8")
     catalogue = Catalogue(folder, Library(home.library()), home.rooms())
-    with Museum(port, catalogue, home.page()) as server:
+    with Museum(port, catalogue, home.page(), home.viewer()) as server:
         logging.getLogger("museum").info("open on port %s, release %s", port, os.environ.get("MUSEUM_RELEASE", "")[:7] or "none")
         with contextlib.suppress(KeyboardInterrupt):
             server.serve_forever()

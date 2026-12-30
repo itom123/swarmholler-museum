@@ -12,11 +12,12 @@ museum/                  the service: Python standard library and Pillow
    catalogue.py          reads and saves records in data/museum/museum.sqlite3
    library.py            reads the public books of the library
    pictures.py           keeps the original picture and makes smaller copies
-   server.py             the addresses below /api/v1, and the page
+   server.py             the addresses below /api/v1, the page and the viewer
    frontend/             the page: React, Vite and Tailwind, built to one HTML file
       src/museum/        the catalogue in the page, the search and the words
       src/views/         search, lists, record, editor
       src/ui/            parts of the page
+   viewer/               the 3D viewer: three.js and Spark, built to JavaScript files
 ```
 
 The page loads the full catalogue once and searches it while you type. The service sends it again only if it changed.
@@ -28,11 +29,25 @@ There are four kinds: **work**, **exhibition** (also for projects), **artist** a
 - **A new field** is one line in `fields.py`. The editor and the record page then show it. The database does not change.
 - **Links:** a work has artists. An exhibition has works, artists and spaces. A work in an exhibition can have its number from the list of works.
 - **References:** each record can have books, with pages and a note.
-- **3D room:** the field `room` is the name of a folder in `data/rooms`. The page then gives `planned.glb`, `installed.glb` and `photoreal.ply`. Positions stay in `room.json` and `measured.json`; the catalogue does not copy them.
+- **3D room:** the field `room` is the name of a folder in `data/rooms`. The page then shows `planned.glb`, `installed.glb` and `photoreal.ply`, and gives them as downloads. Positions stay in `room.json` and `measured.json`; the catalogue does not copy them.
 - **Dates** can be a day, a month or a year: `2026-04-05`, `2026-04`, `2026`.
 - A deleted record stays in the database. The notice after a delete has Undo.
 
 If a record changed in another window meanwhile, the editor refuses to save the old copy.
+
+## The 3D room
+
+The page of an exhibition shows its room. `src/ui/Room.tsx` is the panel, and `museum/viewer` draws the room.
+
+- **To move:** drag to turn, and use two fingers or the wheel to go nearer. The wheel moves the room only after a click in it, or in full screen. Before that it scrolls the page.
+- **To see one work:** click it, or use the left and right arrow keys. The label then opens the record of the work. Home and Escape show the full room again.
+- **The label finds the record by title.** The title of the work in `room.json` must be the title of a work in the exhibition, or one of its other titles (separate them with `;`).
+- **All versions have the same coordinates**, so the view stays the same when you change the version. `photoreal.ply` has no works in it: the viewer uses the positions from `installed.glb`.
+- **The first view** shows all works. If works hang on opposite walls, it looks into the room from above. Walls, ceiling and works are visible only from their front.
+- A print has its true colours, without light or shadow. Everything else has light.
+- A file of more than 40 MB waits for a click.
+
+The viewer is a separate package because the packages of `frontend` are the library's. The page loads it only when a room comes near the screen, and loads Spark (2.7 MB) only for a photo-real room. It sends nothing to a different server.
 
 ## Enter a set
 
@@ -89,9 +104,12 @@ $env:MUSEUM_DATA_ROOT = '<live folder>\data\preview'; $env:MUSEUM_LIBRARY_DATA =
 <live folder>\.venv\Scripts\python.exe -m museum sample $env:MUSEUM_DATA_ROOT   # once: fills the folder
 <live folder>\.venv\Scripts\python.exe -m museum serve --port 8769
 cd museum\frontend; npm ci; npm run build:live                                 # the types and the page
+cd museum\viewer; npm ci; npm run build:live                                   # the types and the 3D viewer
 ```
 
 For work on the page, `npm run dev` reloads it at each change. Set `MUSEUM_SERVICE` to the address of the service.
+
+A hidden Chrome needs `--use-angle=swiftshader --enable-unsafe-swiftshader` to draw a room, and real time: with `--virtual-time-budget` pictures and rooms can stay empty. It also refuses full screen. The headless shell of Playwright permits it.
 
 Compare the result with the library at 1440, 820 and 390 pixels, light and dark (`?theme=dark`). `test_museum.py` tests the service.
 
