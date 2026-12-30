@@ -41,13 +41,15 @@ jobs:
     timeout-minutes: 10
     defaults:
       run:
-        working-directory: museum/frontend
+        working-directory: museum
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           persist-credentials: false
-      - run: npm ci --ignore-scripts --no-audit --no-fund
-      - run: npm run build:live
+      - run: |
+          for part in */package.json; do
+            (cd "$(dirname "$part")" && npm ci --ignore-scripts --no-audit --no-fund && npm run build:live) || exit 1
+          done
 
   ci:
     if: always()

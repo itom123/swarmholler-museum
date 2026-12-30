@@ -16,17 +16,19 @@ PLACES = {
     "docs": (".md",),
     "museum": (".py", ".sql"),
     "museum/frontend/src": (".css", ".ts", ".tsx"),
+    "museum/viewer/src": (".ts",),
     "ops": (".ps1",),
     "rooms": (".py",),
     "tools": (".py",),
 }
-FRONTEND = "museum/frontend/"
+FRONTEND, VIEWER = "museum/frontend/", "museum/viewer/"
 NAMED = {
     "tools/hooks/pre-push",
     *(FRONTEND + name for name in (
         "index.html", "library-design.json", "package-lock.json", "package.json", "tsconfig.json", "vite.config.ts",
         "src/components/liquid-glass.LICENSE", "src/favicon.svg",
     )),
+    *(VIEWER + name for name in ("package-lock.json", "package.json", "tsconfig.json", "vite.config.ts")),
 }
 MAX_BYTES = 1024 * 1024
 ORDINARY = {"100644", "100755"}
@@ -63,7 +65,7 @@ def path_reason(path: str) -> str | None:
     if path in ROOT_FILES or path in NAMED or re.fullmatch(r"test_\w+\.py", path):
         return None
     place = max((place for place in PLACES if path.startswith(place + "/")), key=len, default=None)
-    if not place or place == "museum" and path.startswith(FRONTEND):
+    if not place or place == "museum" and path.startswith((FRONTEND, VIEWER)):
         return "this place is private"
     return None if path.endswith(PLACES[place]) else f"only {', '.join(PLACES[place])} files are public in {place}"
 

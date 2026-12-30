@@ -62,7 +62,7 @@ A private file that is new stays where it is, and the rest goes on. If a publish
 
 A rule protects `main`: no deletion, no forced push, and only commits that passed two checks.
 
-- **`ci`** runs the guard on each file, all tests on Windows, and builds the page. Blender is not there, so its test is skipped. Run the tests on this PC if you change `blender_room.py`, `build.py` or `check.py`.
+- **`ci`** runs the guard on each file, all tests on Windows, and builds each part of `museum/` that has a `package.json`. Blender is not there, so its test is skipped. Run the tests on this PC if you change `blender_room.py`, `build.py` or `check.py`.
 - **`owner-approval`** passes immediately, unless a pull request changes the automation, the tables of the database, or what the build of the page installs and runs. `OWNER_ONLY` in `tools/owner_only.py` has the list. Then it waits for an approval. Agents give it, not the owner: `tools\issues.py approve <number>`. The list comes from `main`, so a pull request cannot make it shorter for itself.
 
 To stop a merge, convert the pull request to a draft.
@@ -86,7 +86,7 @@ To file an issue, write the text on standard input: `tools\issues.py new --title
 
 The task `Swarmholler Museum - going live` runs `tools/go_live.py` every 5 minutes. If `museum/` or `requirements.txt` changed on `main` and `ci` passed, it:
 
-1. Copies that version to `..\swarmholler-museum-release\releases\<commit>` and builds the page there. The old version runs meanwhile.
+1. Copies that version to `..\swarmholler-museum-release\releases\<commit>` and builds the page there, and each other folder of `museum/` that has a `package.json`. The old version runs meanwhile.
 2. Copies the catalogue to `data/museum/backups`. It keeps the last 10.
 3. Waits until no change is being saved, writes the version to `pin.json`, and starts the site again.
 4. Asks the site for its version, its page and its catalogue. If one is missing after 60 seconds, the earlier version comes back, the fixing agent gets an issue, and the owner gets a notice. The same version is not tried again.

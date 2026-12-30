@@ -9,7 +9,7 @@ from pathlib import Path
 
 OWNER_ONLY = (
     ".github/*", ".claude/*", ".gitignore", ".gitattributes", "AGENTS.md", "CLAUDE.md", "ops/*", "tools/*", "requirements.txt",
-    "museum/schema.sql", "museum/frontend/package.json", "museum/frontend/package-lock.json", "museum/frontend/vite.config.ts",
+    "museum/schema.sql", "museum/*/package.json", "museum/*/package-lock.json", "museum/*/vite.config.ts",
     "test_guard.py", "test_auto_sync.py", "test_issues.py", "test_owner_only.py", "test_go_live.py",
 )
 TABLES = re.compile(r"(?i)\b(?:create|alter|drop)\s+(?:virtual\s+)?(?:table|index|trigger|view)\b")
