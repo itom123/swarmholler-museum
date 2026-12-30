@@ -136,6 +136,15 @@ py -3.14 -m venv .venv; .venv\Scripts\python.exe -m pip install -r requirements.
 .venv\Scripts\python.exe tools\auto_sync.py --status                                  # the last result of the sync
 ```
 
+To send a change:
+
+```powershell
+git worktree add ..\swarmholler-museum-agent-work\<name> -b <branch> origin/main   # from the live folder, then work there
+git push -u origin <branch>; gh pr create --base main --fill; gh pr merge --auto --squash
+<live folder>\.venv\Scripts\python.exe tools\issues.py approve <number>            # if it changes the automation
+git worktree remove ..\swarmholler-museum-agent-work\<name>; git branch -D <branch>   # when it is merged
+```
+
 The tests make their own room and photographs. The test that starts Blender is skipped if Blender is not installed. There is no linter or frontend yet. When a frontend comes, use the commands of the neighbour: `npm run typecheck` and `npm run build:live` in the frontend folder.
 
 Always use the Python of the `.venv` in the live folder: it has the pinned packages. A worktree has none of its own.
