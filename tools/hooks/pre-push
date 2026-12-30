@@ -1,0 +1,4 @@
+#!/bin/sh
+python="$(git rev-parse --path-format=absolute --git-common-dir)/../.venv/Scripts/python.exe"
+[ -x "$python" ] || python=python
+exec "$python" -I -B tools/guard.py --push

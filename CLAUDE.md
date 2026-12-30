@@ -13,7 +13,9 @@ Swarmholler Museum: a personal archive of artworks, exhibitions, exhibition spac
 | Subject | Books, papers, notes | Artists, artworks, exhibitions, venues, 3D models |
 | Public address | `library.` prefix | `museum.` prefix on the same domain |
 
-**State:** the 3D rooms work (`rooms/`, four skills). There is no catalogue, website, service or automation yet. Update this file in the same pull request that adds one of them. Do not describe something as working before it is.
+**This folder is live. Do not edit, commit or switch branches in `swarmholler-records`.** A file that is saved here is public in some minutes. Work in a worktree and send a pull request: `docs/AUTOMATION.md` has the steps. Only `data/` is for work in this folder, and it is never published.
+
+**State:** the 3D rooms (`rooms/`, four skills) and the automation (`tools/`) work. There is no catalogue, website or service yet. Update this file in the same pull request that adds one of them. Do not describe something as working before it is.
 
 ## The owner's decisions
 
@@ -32,7 +34,8 @@ Swarmholler Museum: a personal archive of artworks, exhibitions, exhibition spac
 - No comments or docstrings in code, except shebangs, tool directives and licence notices. Rationale goes in `docs/`.
 - No unnecessary secondary labels or descriptions in a page. `..\swarmholler-AA\docs\UI.md` section 10 has the design rules.
 - Tests pass from a clean clone, use made-up data and write nothing into the repository.
-- Once the pipeline exists: work in a separate worktree, send a pull request, and do not deploy, restart or push to `main` by hand.
+- Send each change through a pull request with auto-merge. Do not deploy, restart or push to `main` by hand. If it waits at `owner-approval`, run `tools\issues.py approve <number>`: the owner does not approve.
+- When the pull request is merged, remove its worktree and its local branch.
 
 **Never edit, build, commit or switch branches in `..\swarmholler-AA`.** It is a live folder: its sync publishes a saved file within minutes. Reading is safe. A change to the neighbour goes through its own issue or pull request.
 
@@ -40,13 +43,10 @@ Swarmholler Museum: a personal archive of artworks, exhibitions, exhibition spac
 
 The repository is public. Artwork images, installation photographs, scans, 3D models, catalogue records, databases, credentials and private paths stay on this PC. Tests make their own shapes and pictures.
 
-The neighbour's guard (`forbidden_reason` and `content_reason` in `tools/auto_sync.py`) is made for books and is **not sufficient here**. It lets through:
+`tools/guard.py` has a list of the places and file types that may be public, and refuses all others. The neighbour's guard does the opposite and is **not sufficient here**: it lets through pictures in subfolders, 3D formats that are plain text, and records as JSON or CSV. Do not copy it.
 
-- JPEG, PNG, GIF and WebP pictures in any subfolder
-- 3D formats that are plain text: OBJ, MTL, glTF, DAE, USDA, and ASCII PLY or STL
-- Catalogue records as JSON, and as CSV in any subfolder
-
-`.gitignore` leaves out pictures and 3D formats, but not JSON or CSV. Keep catalogue records and local results in `data/`, which it also leaves out. Extend the guard before the sync runs for the first time.
+- New code in a new folder: add the folder to `PLACES` in the same pull request.
+- The guard cannot see that ordinary text is a catalogue record. Keep records and local results in `data/`.
 
 ## Architecture to mirror
 
@@ -54,20 +54,22 @@ Read these in `..\swarmholler-AA\docs` before you build a part: `ARCHITECTURE.md
 
 **The application** is `babel/`: a Python standard-library HTTP server on loopback, SQLite in WAL mode, a separate worker process for slow jobs, and a React, Vite and Tailwind page that builds to one HTML file. A Cloudflare Tunnel makes the loopback port public.
 
-**The pipeline** has four independent parts, each a scheduled task:
+**The pipeline** has four independent parts, each a scheduled task. Three work here, and `docs/AUTOMATION.md` describes them:
 
 ```
 worktree -> pull request -> ci + owner-approval -> main
                                                     |
-   auto_sync.py: main -> live folder (holds the data)
-   go_live.py:   main -> release folder -> restart, health check, roll back on failure
+   auto_sync.py: main <-> live folder (holds the data)
    issues.py:    repairs red CI, conflicts and issues with the label agent-fix
    notices.py:   shows a Windows notice when a person is necessary
+   go_live.py:   main -> release folder -> restart, health check, roll back on failure
 ```
+
+`go_live.py` is not here yet, because there is no service. Build it from the neighbour's together with the first service:
 
 - Services run from a release folder beside the live folder, never from the live folder. Only data stays in the live folder. `data_home.py` finds it through an environment variable.
 - `tools/launch_service.py` starts the pinned commit, so a crash or a reboot loads tested code.
-- `tools/owner_only.py` lists the changes that need an approval. Agents give it with `tools/issues.py approve <number>`.
+- `tools/owner_only.py` must then also find changes to the database tables, as the neighbour's does.
 - A new database file must be in `DATABASES` in `go_live.py`, and that change must be live before the file arrives. Otherwise each release waits for the owner.
 
 **Headless** means: `pythonw.exe` in a hidden scheduled task with logon type S4U, a start at boot, and a trigger every 2 minutes that restarts a dead service. Each child process needs `CREATE_NO_WINDOW`; `powershell -WindowStyle Hidden` still flashes. The installers need one run in an elevated PowerShell.
@@ -76,18 +78,19 @@ worktree -> pull request -> ci + owner-approval -> main
 
 The neighbour's tools hold these as constants in several files. An unchanged copy would share its lock and state, or replace its tasks.
 
-| Neighbour | Where | Here |
-|---|---|---|
-| `REPO_SLUG`, `LIVE_BRANCH` | `tools/auto_sync.py`, both workflows | This repository and its own live branch |
-| `%LOCALAPPDATA%\SwarmhollerAutoSync` | `auto_sync.py`, `start-with-windows.ps1`, `babel/notices.py` | `SwarmhollerMuseumAutoSync` |
-| `swarmholler-release`, `swarmholler-agent-work` | `go_live.py`, `issues.py`, installers | `swarmholler-museum-release`, `swarmholler-museum-agent-work` |
-| Tasks `Swarmholler AA - …`, `Babel …` | `go_live.py`, `issues.py`, `ops/windows/*.ps1` | `Swarmholler Museum - …` |
-| `SWARMHOLLER_*`, `BABEL_*` | `data_home.py`, `launch_service.py`, services | `MUSEUM_*` |
-| `SWARMHOLLER_GH_TOKEN` | `auto_sync.py`, `start-with-windows.ps1` | An own variable: the neighbour's `-Remove` deletes its variable |
-| Ports 8743 and 8750 | Services | 8760 |
+| Neighbour | Here |
+|---|---|
+| Live branch `review-implementation-20261221` | `live` |
+| `%LOCALAPPDATA%\SwarmhollerAutoSync` | `data/automation` |
+| `swarmholler-agent-work` | `swarmholler-museum-agent-work` |
+| Tasks `Swarmholler AA - …`, `Babel …` | `Swarmholler Museum - …` |
+| `SWARMHOLLER_*`, `BABEL_*` | `MUSEUM_*` |
+| `SWARMHOLLER_GH_TOKEN` | `MUSEUM_GH_TOKEN`: the neighbour's `-Remove` deletes its variable |
+| `swarmholler-release` | `swarmholler-museum-release`, when there is a service |
+| Ports 8743 and 8750 | 8760, when there is a service |
 
 - **The tunnel is shared.** Add one hostname to the existing Cloudflare Tunnel. Do not replace its configuration, token or service: the library uses it.
-- **GitHub settings are not in the code.** The new repository needs the ruleset on `main` (checks `ci` and `owner-approval`), the environment `owner-approval` with a required reviewer, auto-merge, and the labels `agent-fix`, `agent-working`, `agent-pr` and `needs-owner`. The approval workflow reads its rules from `main`, so `main` needs a first commit with the tools before the ruleset starts.
+- **GitHub settings are not in the code:** the rule on `main` (checks `ci` and `owner-approval`), the environment `owner-approval` with a required reviewer, auto-merge, and the labels `agent-fix`, `agent-working`, `agent-pr` and `needs-owner`.
 
 ## The link to the library
 
@@ -127,11 +130,12 @@ Ask the owner, or record the answer here when it is made:
 py -3.14 -m venv .venv; .venv\Scripts\python.exe -m pip install -r requirements.txt   # once
 .venv\Scripts\python.exe -m rooms install                                            # COLMAP and Brush, once
 .venv\Scripts\python.exe -m rooms -h                                                 # all commands
-.venv\Scripts\python.exe -m unittest                                                 # all tests
+.venv\Scripts\python.exe tools\run_tests.py                                           # all tests, some at the same time
 .venv\Scripts\python.exe -m unittest test_rooms_measure                              # one file
 .venv\Scripts\python.exe -m unittest test_rooms_measure.Measuring.test_the_plan_is_compared_with_the_hang   # one test
+.venv\Scripts\python.exe tools\auto_sync.py --status                                  # the last result of the sync
 ```
 
-The tests make their own room and photographs. The test that starts Blender is skipped if Blender is not installed. There is no linter, frontend or CI yet. When they come, use the layout of the neighbour: `tools/run_tests.py`, and `npm run typecheck` and `npm run build:live` in the frontend folder.
+The tests make their own room and photographs. The test that starts Blender is skipped if Blender is not installed. There is no linter or frontend yet. When a frontend comes, use the commands of the neighbour: `npm run typecheck` and `npm run build:live` in the frontend folder.
 
-Always use the Python of the `.venv`: it has the pinned packages.
+Always use the Python of the `.venv` in the live folder: it has the pinned packages. A worktree has none of its own.
