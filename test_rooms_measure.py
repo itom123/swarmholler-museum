@@ -180,6 +180,14 @@ class Parts(Folder):
                 down, across = np.argwhere(view.upright(image) == 255)[0]
                 self.assertEqual(view.from_upright(across, down), (12, 7))
 
+    def test_only_a_jpeg_is_saved_with_a_jpeg_quality(self):
+        image, quality = art(1), [cv2.IMWRITE_JPEG_QUALITY, 90]
+        for ending, settings in ((".jpg", quality), (".jpeg", quality), (".JPG", quality), (".JPEG", quality), (".png", []), (".PNG", [])):
+            with self.subTest(ending), mock.patch.object(cv2, "imencode", wraps=cv2.imencode) as encode:
+                path = save(self.data / f"picture{ending}", image)
+                self.assertEqual(encode.call_args.args[2], settings)
+                self.assertEqual(cv2.imdecode(np.fromfile(path, np.uint8), cv2.IMREAD_COLOR).shape, image.shape)
+
     def test_an_unseen_corner_gives_no_answer(self):
         self.assertIsNone(sight.meet([]))
 
