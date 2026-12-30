@@ -11,12 +11,13 @@ from pathlib import Path
 
 from museum import pictures
 from museum.fields import KINDS, LINKS, Field
-from museum.library import Library
+from museum.library import Library, bare, is_isbn
 
 SCHEMA = Path(__file__).with_name("schema.sql")
 DAY = re.compile(r"\d{4}(-(0[1-9]|1[0-2])(-(0[1-9]|[12]\d|3[01]))?)?")
 NUMBER = re.compile(r"\d{1,6}(\.\d{1,3})?")
 WEB = re.compile(r"https?://[^\s<>\"']+")
+DOI = re.compile(r"10\.\d{4,9}/[^\s<>\"]+")
 ROOM = re.compile(r"[a-z0-9][a-z0-9-]{0,80}")
 MODELS = {"planned.glb": "Planned", "installed.glb": "Installed", "photoreal.ply": "Photo-real"}
 LONG, SHORT = 40_000, 500
@@ -70,6 +71,13 @@ def checked(field: Field, value: object) -> str:
     if field.choices and clean not in field.choices:
         raise Refused(400, "Choose one from the list.", field.name)
     return clean
+
+
+def keys(code: str) -> dict[str, str | None]:
+    doi = DOI.search(code)
+    if code and not doi and not is_isbn(code):
+        raise Refused(400, "Enter an ISBN or a DOI.", "citations")
+    return {"doi": doi[0] if doi else None, "isbn": bare(code) if code and not doi else None}
 
 
 def models(rooms: Path, room: str) -> list[dict]:
@@ -147,7 +155,7 @@ class Catalogue:
     @staticmethod
     def citation(one: dict, item: dict | None, hidden: bool) -> dict:
         said = {"title": "", "authors": [], "year": ""} if hidden else {"title": one["title"], "authors": json.loads(one["authors"]), "year": one["year"]}
-        return {"id": one["id"], "record": one["record_id"], "passage": one["passage"], "note": one["note"], "hidden": hidden, "item": item, **said}
+        return {"id": one["id"], "code": "" if hidden else one["isbn"] or one["doi"] or "", "record": one["record_id"], "passage": one["passage"], "note": one["note"], "hidden": hidden, "item": item, **said}
 
     def save(self, record_id: str | None, said: dict) -> str:
         with self.change() as conn:
@@ -209,7 +217,7 @@ class Catalogue:
             if item:
                 row |= {"isbn": item["isbn"], "doi": item["doi"], "sha256": item["sha256"], "title": item["title"], "authors": json.dumps(item["authors"], ensure_ascii=False), "year": item["year"]}
             elif not wanted:
-                row |= {"title": text(one.get("title")), "authors": json.dumps([name for name in map(text, listed(one.get("authors"))) if name], ensure_ascii=False), "year": text(one.get("year"), 40)}
+                row |= {"title": text(one.get("title")), "authors": json.dumps([name for name in map(text, listed(one.get("authors"))) if name], ensure_ascii=False), "year": text(one.get("year"), 40)} | keys(text(one.get("code")))
             if not row["title"]:
                 raise Refused(400, "This book is not in the library." if wanted else "Enter the title of the reference.", "citations")
             rows.append(row)

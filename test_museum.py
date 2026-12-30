@@ -72,9 +72,9 @@ class Place(unittest.TestCase):
 
 class Records(Place):
     def test_a_record_keeps_its_fields_and_leaves_out_empty_ones(self):
-        work = self.add("work", "  Causeway ", details={"year": "1987", "height": "28,5", "medium": ""})
+        work = self.add("work", "  Causeway ", details={"year": "1987", "height": "28,5", "medium": "", "duration": "17 min", "series": "Tides"})
         self.assertEqual(self.record(work)["title"], "Causeway")
-        self.assertEqual(self.record(work)["details"], {"year": "1987", "height": "28.5"})
+        self.assertEqual(self.record(work)["details"], {"series": "Tides", "year": "1987", "height": "28.5", "duration": "17 min"})
 
     def test_wrong_values_name_their_field(self):
         for kind, details, field in (
@@ -162,6 +162,19 @@ class References(Place):
     def test_a_book_outside_the_library_can_be_typed(self):
         _, one = self.cite(title="A Made-up Guide", authors=["Priya Raman", ""], year="1999")
         self.assertEqual((one["title"], one["authors"], one["item"]), ("A Made-up Guide", ["Priya Raman"], None))
+
+    def test_a_typed_book_is_found_when_the_library_gets_it(self):
+        work, one = self.cite(title="A Made-up Guide", code="ISBN 0-306-40615-2")
+        self.assertEqual((one["code"], one["item"]), ("0306406152", None))
+        self.in_library("INSERT INTO items(id, kind, title, authors, isbn, visibility) VALUES ('new', 'book', 'A Made-up Guide', '[]', '978-0-306-40615-7', 'public')")
+        self.assertEqual(self.museum.state()["citations"][0]["item"]["id"], "new")
+        self.museum.save(work, {"title": "Causeway", "updatedAt": self.record(work)["updatedAt"], "citations": [{"title": "An Essay", "code": "https://doi.org/10.1000/made.up-1"}]})
+        self.assertEqual(self.museum.state()["citations"][0]["code"], "10.1000/made.up-1")
+
+    def test_a_wrong_isbn_is_refused(self):
+        for code in ("0306406153", "9780306406158", "twelve", "10.1000"):
+            with self.subTest(code):
+                self.assertEqual(self.refused(self.museum.save, None, {"kind": "work", "title": "A", "citations": [{"title": "Typed", "code": code}]}).field, "citations")
 
     def test_search_ignores_accents_and_puts_titles_first(self):
         self.assertEqual([book["id"] for book in self.library.search("ines")], ["harbour"])

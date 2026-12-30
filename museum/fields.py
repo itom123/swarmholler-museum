@@ -15,12 +15,14 @@ ABOUT = (Field("web", "Website", "web"), Field("text", "About", "long"), Field("
 KINDS: dict[str, tuple[Field, ...]] = {
     "work": (
         Field("other", "Other title"),
+        Field("series", "Series"),
         Field("year", "Year"),
         Field("type", "Type"),
         Field("medium", "Medium"),
         Field("height", "Height (cm)", "number"),
         Field("width", "Width (cm)", "number"),
         Field("depth", "Depth (cm)", "number"),
+        Field("duration", "Duration"),
         Field("edition", "Edition"),
         Field("number", "Inventory number"),
         Field("credit", "Credit line"),
@@ -31,6 +33,7 @@ KINDS: dict[str, tuple[Field, ...]] = {
         Field("other", "Other title"),
         Field("from", "From", "date"),
         Field("to", "To", "date"),
+        Field("opening", "Opening", "date"),
         Field("curator", "Curator"),
         Field("organiser", "Organiser"),
         Field("room", "3D room", "room"),
