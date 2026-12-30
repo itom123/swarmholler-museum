@@ -9,6 +9,7 @@ from pathlib import Path
 from unittest import mock
 
 import numpy as np
+from PIL import Image
 
 from rooms import record, toolbox
 from rooms.__main__ import commands
@@ -101,6 +102,14 @@ class Layouts(Folder):
         work = layout("made-up", "planned")["works"][0]
         np.testing.assert_allclose(np.array(work["corners"])[:, 2], 0.3)
         np.testing.assert_allclose(np.array(work["back"])[:, 2], 0, atol=1e-9)
+
+    def test_a_projection_can_show_a_still(self):
+        film = {"id": "film", "title": "Film", "kind": "projection", "wall": "B", "widthCm": 160, "heightCm": 90, "planned": {"leftCm": 20, "bottomCm": 30}}
+        self.save(room(fittings=[film, film | {"id": "plain"}, film | {"id": "still", "image": "still.png"}]))
+        Image.new("RGB", (32, 18), "teal").save(self.data / "rooms" / "made-up" / "still.png")
+        shown = {fitting["id"]: fitting["image"] for fitting in layout("made-up", "planned")["fittings"]}
+        self.assertEqual((shown["film"], shown["plain"], Path(shown["still"]).name), (None, None, "still.jpg"))
+        self.assertTrue(Path(shown["still"]).is_file())
 
     def test_an_incomplete_measurement_is_not_built(self):
         self.save(room())

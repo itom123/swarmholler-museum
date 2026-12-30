@@ -40,7 +40,8 @@ All sizes are in centimetres.
      "widthCm": 40, "heightCm": 40, "planned": {"leftCm": 23, "bottomCm": 135}}
   ],
   "fittings": [
-    {"id": "film", "title": "Film", "kind": "projection", "wall": "B", "widthCm": 139, "heightCm": 78}
+    {"id": "film", "title": "Film", "kind": "projection", "wall": "B", "widthCm": 139, "heightCm": 78,
+     "image": "C:/folder/still.jpg"}
   ],
   "marks": [
     {"photo": "R0002141", "wall": "A", "kind": "floor", "points": [[397, 1120], [1315, 1011]]}
@@ -54,6 +55,7 @@ All sizes are in centimetres.
 - **`widthCm` and `heightCm` of a work** are the size of what `image` shows. If the frame is not in the image, do not include it.
 - **`planned`** is the plan. The measured position goes to `measured.json`, never into the plan. A work without `planned` is left out of the planned model and named.
 - **`image` and `photos`** can be full paths, or paths from the folder of the room.
+- **A projection can have an `image`**, a still of the film. Use a scene that the installation photographs show on the wall. Without it, the projection is a plain area.
 
 ### Marks
 

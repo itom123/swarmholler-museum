@@ -28,6 +28,7 @@ const TURN = 0.42
 const LEVEL = 0.06
 const ABOVE = 0.7
 const FLAT = 0.75
+const TRUE_COLOURS = new Set(['work', 'projection'])
 const SAME_PLACE = 0.01
 const SORT_MS = 5000
 const LOOK_AGAIN_MS = 30
@@ -273,7 +274,7 @@ export function open(host: HTMLElement, watch: Watch): Room {
         if (!kind) return
         const { share, isOneSided } = frontOf(one)
         if (isOneSided) fromTheFront(one)
-        if (kind === 'work' && share > FLAT) inTrueColours(one)
+        if (TRUE_COLOURS.has(kind) && share > FLAT) inTrueColours(one)
       })
       return { object, works }
     })()
