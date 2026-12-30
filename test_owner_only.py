@@ -23,6 +23,18 @@ class Approval(Repository):
         head = self.commit()
         self.assertEqual(owner_only.sensitive(base, head, self.repo), [".github/workflows/ci.yml", "test_guard.py", "tools/guard.py"])
 
+    def test_changes_to_the_tables_need_an_approval_wherever_they_are(self):
+        self.write("museum/schema.sql", "CREATE TABLE a(b);\n")
+        self.write("museum/a.py", "A = 1\n")
+        base = self.commit()
+        self.write("museum/a.py", "A = 2\n")
+        self.write("test_museum.py", "T = 'CREATE TABLE a(b)'\n")
+        ordinary = self.commit()
+        self.assertEqual(owner_only.sensitive(base, ordinary, self.repo), [])
+        self.write("museum/a.py", "A = 'alter table a add column c'\n")
+        self.write("museum/schema.sql", "CREATE TABLE a(b, c);\n")
+        self.assertEqual(owner_only.sensitive(base, self.commit(), self.repo), ["museum/schema.sql", "museum/a.py"])
+
     def test_the_workflow_gets_its_answer(self):
         self.write("docs/a.md")
         base = self.commit()

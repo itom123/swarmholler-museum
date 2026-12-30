@@ -10,7 +10,7 @@ from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
-SLOW = ("Measuring", "Publishing", "Taking")
+SLOW = ("GoingLive", "Measuring", "Publishing", "Taking")
 
 
 def units() -> list[str]:

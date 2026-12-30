@@ -1,6 +1,7 @@
 data/
 .venv/
 node_modules/
+dist-live/
 __pycache__/
 .env
 secrets.env

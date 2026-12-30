@@ -14,11 +14,20 @@ PLACES = {
     ".claude/skills": (".md",),
     ".github": (".yml",),
     "docs": (".md",),
+    "museum": (".py", ".sql"),
+    "museum/frontend/src": (".css", ".ts", ".tsx"),
     "ops": (".ps1",),
     "rooms": (".py",),
     "tools": (".py",),
 }
-HOOK = "tools/hooks/pre-push"
+FRONTEND = "museum/frontend/"
+NAMED = {
+    "tools/hooks/pre-push",
+    *(FRONTEND + name for name in (
+        "index.html", "library-design.json", "package-lock.json", "package.json", "tsconfig.json", "vite.config.ts",
+        "src/components/liquid-glass.LICENSE", "src/favicon.svg",
+    )),
+}
 MAX_BYTES = 1024 * 1024
 ORDINARY = {"100644", "100755"}
 GONE = "0" * 40
@@ -51,12 +60,12 @@ def git(*args: str, cwd: Path = ROOT) -> bytes:
 def path_reason(path: str) -> str | None:
     if not NAME.fullmatch(path):
         return "the name has unusual characters"
-    if path in ROOT_FILES or path == HOOK or re.fullmatch(r"test_\w+\.py", path):
+    if path in ROOT_FILES or path in NAMED or re.fullmatch(r"test_\w+\.py", path):
         return None
-    for place, endings in PLACES.items():
-        if path.startswith(place + "/"):
-            return None if path.endswith(endings) else f"only {', '.join(endings)} files are public in {place}"
-    return "this place is private"
+    place = max((place for place in PLACES if path.startswith(place + "/")), key=len, default=None)
+    if not place or place == "museum" and path.startswith(FRONTEND):
+        return "this place is private"
+    return None if path.endswith(PLACES[place]) else f"only {', '.join(PLACES[place])} files are public in {place}"
 
 
 def private_reason(text: str) -> str | None:

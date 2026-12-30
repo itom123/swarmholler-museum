@@ -48,7 +48,8 @@ class Paths(unittest.TestCase):
     def test_code_and_documents_in_their_place_are_public(self):
         for path in (
             "CLAUDE.md", ".gitignore", "requirements.txt", "test_rooms_measure.py", "rooms/measure.py", "docs/ROOMS.md", "tools/guard.py",
-            "tools/hooks/pre-push", "ops/windows/install.ps1", ".github/workflows/ci.yml", ".claude/skills/check-room/SKILL.md",
+            "tools/hooks/pre-push", "museum/server.py", "museum/schema.sql", "museum/frontend/package.json", "museum/frontend/src/ui/Art.tsx",
+            "museum/frontend/src/favicon.svg", "ops/windows/install.ps1", ".github/workflows/ci.yml", ".claude/skills/check-room/SKILL.md",
         ):
             with self.subTest(path):
                 self.assertIsNone(guard.path_reason(path))
@@ -56,7 +57,8 @@ class Paths(unittest.TestCase):
     def test_everything_else_is_private(self):
         for path in (
             "photo.jpg", "docs/photo.jpg", "docs/room.glb", "docs/room.obj", "docs/room.gltf", "docs/room.ply", "docs/works.json", "docs/works.csv",
-            "works.json", "notes.md", "work list.md", "catalogue.py", "data/rooms/one/room.json", "rooms/room.json", "rooms/__pycache__/a.pyc",
+            "museum/works.json", "museum/works.sql.txt", "museum/frontend/works.json", "museum/frontend/loose.py", "museum/frontend/src/works.json",
+            "museum/frontend/src/photo.svg", "museum/frontend/dist-live/index.html", "museum/museum.sqlite3", "works.json", "notes.md", "work list.md", "catalogue.py", "data/rooms/one/room.json", "rooms/room.json", "rooms/__pycache__/a.pyc",
             "docs/plan.pdf", "docs/page.html", "museum.sqlite3", ".env", "tools/secrets.env", ".claude/settings.local.json", "photos/list.md",
             "docs/\u7a97.md", "docs/a\nb.md", "DATA/a.py", "docsy/a.md", "tools/hooks/other",
         ):

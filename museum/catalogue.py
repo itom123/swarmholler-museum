@@ -1,0 +1,254 @@
+from __future__ import annotations
+
+import contextlib
+import json
+import re
+import sqlite3
+import time
+import uuid
+from collections.abc import Iterator
+from pathlib import Path
+
+from museum import pictures
+from museum.fields import KINDS, LINKS, Field
+from museum.library import Library
+
+SCHEMA = Path(__file__).with_name("schema.sql")
+DAY = re.compile(r"\d{4}(-(0[1-9]|1[0-2])(-(0[1-9]|[12]\d|3[01]))?)?")
+NUMBER = re.compile(r"\d{1,6}(\.\d{1,3})?")
+WEB = re.compile(r"https?://[^\s<>\"']+")
+ROOM = re.compile(r"[a-z0-9][a-z0-9-]{0,80}")
+MODELS = {"planned.glb": "Planned", "installed.glb": "Installed", "photoreal.ply": "Photo-real"}
+LONG, SHORT = 40_000, 500
+
+
+class Refused(Exception):
+    def __init__(self, status: int, message: str, field: str = "") -> None:
+        super().__init__(message)
+        self.status = status
+        self.message = message
+        self.field = field
+
+
+def now() -> int:
+    return time.time_ns() // 1_000_000
+
+
+def text(value: object, most: int = SHORT) -> str:
+    if value is None:
+        return ""
+    if not isinstance(value, (str, int, float)) or isinstance(value, bool):
+        raise Refused(400, "Expected text.")
+    clean = str(value).replace("\r\n", "\n").replace("\0", "").strip()
+    if len(clean) > most:
+        raise Refused(400, f"Use at most {most} characters.")
+    return clean
+
+
+def listed(value: object) -> list:
+    if value is None:
+        return []
+    if not isinstance(value, list) or len(value) > 5000:
+        raise Refused(400, "Expected a list.")
+    return value
+
+
+def checked(field: Field, value: object) -> str:
+    clean = text(value, LONG if field.form == "long" else SHORT)
+    if not clean:
+        return ""
+    if field.form == "number":
+        clean = clean.replace(",", ".")
+        if not NUMBER.fullmatch(clean) or not float(clean):
+            raise Refused(400, "Enter a number in centimetres.", field.name)
+    if field.form == "date" and not DAY.fullmatch(clean):
+        raise Refused(400, "Enter a date as 2026-04-05, 2026-04 or 2026.", field.name)
+    if field.form == "web" and not WEB.fullmatch(clean):
+        raise Refused(400, "Enter an address that starts with https://.", field.name)
+    if field.form == "room" and not ROOM.fullmatch(clean):
+        raise Refused(400, "Enter the name of a folder in data/rooms.", field.name)
+    if field.choices and clean not in field.choices:
+        raise Refused(400, "Choose one from the list.", field.name)
+    return clean
+
+
+def models(rooms: Path, room: str) -> list[dict]:
+    if not ROOM.fullmatch(room or ""):
+        return []
+    found = []
+    for name, label in MODELS.items():
+        with contextlib.suppress(OSError):
+            found.append({"label": label, "name": name, "size": (rooms / room / name).stat().st_size})
+    return found
+
+
+class Catalogue:
+    def __init__(self, data: Path, library: Library, rooms: Path) -> None:
+        self.data = data
+        self.library = library
+        self.rooms = rooms
+        self.path = data / "museum.sqlite3"
+        data.mkdir(parents=True, exist_ok=True)
+        with self.open() as conn:
+            conn.execute("PRAGMA journal_mode = WAL")
+            conn.executescript(SCHEMA.read_text(encoding="utf-8"))
+
+    @contextlib.contextmanager
+    def open(self) -> Iterator[sqlite3.Connection]:
+        conn = sqlite3.connect(self.path, timeout=10, isolation_level=None)
+        try:
+            conn.row_factory = sqlite3.Row
+            conn.execute("PRAGMA foreign_keys = 1")
+            yield conn
+        finally:
+            conn.close()
+
+    @contextlib.contextmanager
+    def change(self) -> Iterator[sqlite3.Connection]:
+        with self.open() as conn:
+            conn.execute("BEGIN IMMEDIATE")
+            try:
+                yield conn
+            except BaseException:
+                conn.execute("ROLLBACK")
+                raise
+            conn.execute("COMMIT")
+
+    def state(self) -> dict:
+        with self.open() as conn:
+            conn.execute("BEGIN")
+            records = conn.execute("SELECT * FROM records WHERE deleted_at IS NULL ORDER BY created_at DESC, id").fetchall()
+            links = conn.execute("SELECT * FROM links ORDER BY from_id, place").fetchall()
+            citations = [dict(row) for row in conn.execute("SELECT * FROM citations ORDER BY record_id, place")]
+            shown = conn.execute("SELECT * FROM pictures ORDER BY record_id, place").fetchall()
+        here = {row["id"] for row in records}
+        found = self.library.find(citations)
+        private = self.library.is_private([one["item_id"] for one in citations if one["item_id"] and one["id"] not in found])
+        pictures_of: dict[str, list] = {}
+        for row in shown:
+            pictures_of.setdefault(row["record_id"], []).append({key: row[key] for key in ("id", "name", "width", "height", "tint", "caption")} | {"version": row["sha256"][:10]})
+        out = []
+        for row in records:
+            details = json.loads(row["details"])
+            out.append({
+                "id": row["id"], "kind": row["kind"], "title": row["title"], "details": details,
+                "createdAt": row["created_at"], "updatedAt": row["updated_at"], "pictures": pictures_of.get(row["id"], []),
+                "models": models(self.rooms, details.get("room", "")),
+            })
+        return {
+            "fields": {kind: [field._asdict() for field in fields] for kind, fields in KINDS.items()},
+            "records": out,
+            "links": [{"from": row["from_id"], "to": row["to_id"], "number": row["number"]} for row in links if {row["from_id"], row["to_id"]} <= here],
+            "citations": [self.citation(one, found.get(one["id"]), one["item_id"] in private) for one in citations if one["record_id"] in here],
+            "library": self.library.address(),
+            "rooms": sorted(path.name for path in self.rooms.glob("*") if models(self.rooms, path.name)),
+        }
+
+    @staticmethod
+    def citation(one: dict, item: dict | None, hidden: bool) -> dict:
+        said = {"title": "", "authors": [], "year": ""} if hidden else {"title": one["title"], "authors": json.loads(one["authors"]), "year": one["year"]}
+        return {"id": one["id"], "record": one["record_id"], "passage": one["passage"], "note": one["note"], "hidden": hidden, "item": item, **said}
+
+    def save(self, record_id: str | None, said: dict) -> str:
+        with self.change() as conn:
+            old = conn.execute("SELECT * FROM records WHERE id = ? AND deleted_at IS NULL", (record_id,)).fetchone() if record_id else None
+            if record_id and not old:
+                raise Refused(404, "This record does not exist.")
+            if old and said.get("updatedAt") != old["updated_at"]:
+                raise Refused(409, "This record was changed in another place. Open it again.")
+            kind = old["kind"] if old else said.get("kind")
+            if kind not in KINDS:
+                raise Refused(400, "Unknown kind of record.")
+            title = text(said.get("title"))
+            if not title:
+                raise Refused(400, "Enter a name." if kind in ("artist", "space") else "Enter a title.", "title")
+            given = said.get("details") or {}
+            if not isinstance(given, dict) or set(given) - {field.name for field in KINDS[kind]}:
+                raise Refused(400, "Unknown field.")
+            details = json.dumps({field.name: value for field in KINDS[kind] if (value := checked(field, given.get(field.name)))}, ensure_ascii=False)
+            at = max(now(), old["updated_at"] + 1 if old else 0)
+            if old:
+                conn.execute("UPDATE records SET title = ?, details = ?, updated_at = ? WHERE id = ?", (title, details, at, record_id))
+            else:
+                record_id = str(uuid.uuid4())
+                conn.execute("INSERT INTO records(id, kind, title, details, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?)", (record_id, kind, title, details, at, at))
+            if "links" in said:
+                self.put_links(conn, record_id, kind, listed(said["links"]))
+            if "citations" in said:
+                self.put_citations(conn, record_id, listed(said["citations"]))
+            if "pictures" in said:
+                self.put_pictures(conn, record_id, listed(said["pictures"]))
+            return record_id
+
+    @staticmethod
+    def put_links(conn: sqlite3.Connection, record_id: str, kind: str, said: list) -> None:
+        kinds = dict(conn.execute("SELECT id, kind FROM records").fetchall())
+        rows: dict[str, tuple] = {}
+        for link in said:
+            to = link.get("to") if isinstance(link, dict) else None
+            if (kind, kinds.get(to)) not in LINKS:
+                raise Refused(400, "These two records cannot be linked.")
+            rows.setdefault(to, (record_id, to, len(rows), text(link.get("number"), 40)))
+        conn.execute("DELETE FROM links WHERE from_id = ? AND to_id IN (SELECT id FROM records WHERE deleted_at IS NULL)", (record_id,))
+        conn.executemany("INSERT OR REPLACE INTO links(from_id, to_id, place, number) VALUES (?, ?, ?, ?)", rows.values())
+
+    def put_citations(self, conn: sqlite3.Connection, record_id: str, said: list) -> None:
+        old = {row["id"]: dict(row) for row in conn.execute("SELECT * FROM citations WHERE record_id = ?", (record_id,))}
+        rows = []
+        for place, one in enumerate(said):
+            if not isinstance(one, dict):
+                raise Refused(400, "Expected a reference.")
+            known = old.get(one.get("id") or "", {})
+            wanted = known.get("item_id") or one.get("itemId")
+            row = {key: known.get(key) for key in ("isbn", "doi", "sha256")} | {
+                "id": known.get("id") or str(uuid.uuid4()), "record_id": record_id, "place": place, "item_id": wanted,
+                "title": known.get("title") or "", "authors": known.get("authors") or "[]", "year": known.get("year") or "",
+                "passage": text(one.get("passage"), 200), "note": text(one.get("note"), 2000),
+            }
+            item = self.library.item(text(wanted, 80)) if wanted else None
+            if item:
+                row |= {"isbn": item["isbn"], "doi": item["doi"], "sha256": item["sha256"], "title": item["title"], "authors": json.dumps(item["authors"], ensure_ascii=False), "year": item["year"]}
+            elif not wanted:
+                row |= {"title": text(one.get("title")), "authors": json.dumps([name for name in map(text, listed(one.get("authors"))) if name], ensure_ascii=False), "year": text(one.get("year"), 40)}
+            if not row["title"]:
+                raise Refused(400, "This book is not in the library." if wanted else "Enter the title of the reference.", "citations")
+            rows.append(row)
+        conn.execute("DELETE FROM citations WHERE record_id = ?", (record_id,))
+        for row in rows:
+            conn.execute(f"INSERT INTO citations({', '.join(row)}) VALUES ({', '.join('?' * len(row))})", tuple(row.values()))
+
+    @staticmethod
+    def put_pictures(conn: sqlite3.Connection, record_id: str, said: list) -> None:
+        here = {row[0] for row in conn.execute("SELECT id FROM pictures WHERE record_id = ?", (record_id,))}
+        kept = [one for one in said if isinstance(one, dict) and one.get("id") in here]
+        for place, one in enumerate(kept):
+            conn.execute("UPDATE pictures SET place = ?, caption = ? WHERE id = ?", (place, text(one.get("caption"), 2000), one["id"]))
+        for gone in here - {one["id"] for one in kept}:
+            conn.execute("DELETE FROM pictures WHERE id = ?", (gone,))
+
+    def set_deleted(self, record_id: str, deleted: bool) -> None:
+        with self.change() as conn:
+            if not conn.execute("UPDATE records SET deleted_at = ? WHERE id = ?", (now() if deleted else None, record_id)).rowcount:
+                raise Refused(404, "This record does not exist.")
+
+    def add_picture(self, record_id: str, name: str, caption: str, body: bytes) -> None:
+        with self.open() as conn:
+            if not conn.execute("SELECT 1 FROM records WHERE id = ? AND deleted_at IS NULL", (record_id,)).fetchone():
+                raise Refused(404, "This record does not exist.")
+        try:
+            made = pictures.add(self.data, body)
+        except pictures.Unreadable:
+            raise Refused(400, "Use a JPEG, PNG, WebP or TIFF picture.") from None
+        with self.change() as conn:
+            place = conn.execute("SELECT count(*) FROM pictures WHERE record_id = ?", (record_id,)).fetchone()[0]
+            row = {"id": str(uuid.uuid4()), "record_id": record_id, "place": place, "name": text(name, 250) or "picture", "caption": text(caption, 2000), **made}
+            conn.execute(f"INSERT INTO pictures({', '.join(row)}) VALUES ({', '.join('?' * len(row))})", tuple(row.values()))
+            conn.execute("UPDATE records SET updated_at = max(?, updated_at + 1) WHERE id = ?", (now(), record_id))
+
+    def picture(self, picture_id: str) -> sqlite3.Row | None:
+        with self.open() as conn:
+            return conn.execute("SELECT p.* FROM pictures p JOIN records r ON r.id = p.record_id WHERE p.id = ? AND r.deleted_at IS NULL", (picture_id,)).fetchone()
+
+    def shows_room(self, room: str) -> bool:
+        with self.open() as conn:
+            return bool(conn.execute("SELECT 1 FROM records WHERE deleted_at IS NULL AND json_extract(details, '$.room') = ?", (room,)).fetchone())

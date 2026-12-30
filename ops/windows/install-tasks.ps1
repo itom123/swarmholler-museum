@@ -5,15 +5,16 @@ $live = (Resolve-Path (Join-Path $PSScriptRoot '..\..')).Path
 $pythonw = Join-Path $live '.venv\Scripts\pythonw.exe'
 $loginName = 'MUSEUM_GH_TOKEN'
 $sync, $agent, $notices = 'Swarmholler Museum - sync', 'Swarmholler Museum - fixing agent', 'Swarmholler Museum - notices'
+$goLive, $site = 'Swarmholler Museum - going live', 'Swarmholler Museum - site'
+$atStart = $sync, $agent, $goLive, $site
 $checkTask = "$sync (login check)"
 $identity = [Security.Principal.WindowsIdentity]::GetCurrent()
 $elevated = ([Security.Principal.WindowsPrincipal]$identity).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)
-$present = @(Get-ScheduledTask -TaskPath '\' | Where-Object TaskName -In $sync, $agent, $notices)
+$present = @(Get-ScheduledTask -TaskPath '\' | Where-Object TaskName -In ($atStart + $notices))
 
-if (-not $elevated -and @($present | Where-Object { $_.Principal.LogonType -eq 'S4U' }).Count) {
-    throw 'The tasks start with Windows. Run this in PowerShell as administrator to change them.'
-}
+$locked = @($present | Where-Object { -not $elevated -and $_.Principal.LogonType -eq 'S4U' }).TaskName
 if ($Remove) {
+    if ($locked) { throw 'The tasks start with Windows. Run this in PowerShell as administrator to remove them.' }
     $present | Unregister-ScheduledTask -Confirm:$false
     [Environment]::SetEnvironmentVariable($loginName, $null, 'User')
     Write-Output 'Removed the tasks and the copy of the GitHub login. The files stay.'
@@ -29,6 +30,11 @@ function Get-Action([string]$Script, [string]$Arguments) {
 
 function Get-Options([int]$Minutes) {
     New-ScheduledTaskSettingsSet -Hidden -StartWhenAvailable -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -MultipleInstances IgnoreNew -ExecutionTimeLimit (New-TimeSpan -Minutes $Minutes)
+}
+
+function Set-Task([string]$Name, $Action, $Trigger, $Settings, $Principal, [string]$Description) {
+    if ($Name -in $locked) { return }
+    Register-ScheduledTask -TaskName $Name -Action $Action -Trigger $Trigger -Settings $Settings -Principal $Principal -Description $Description -Force | Out-Null
 }
 
 function Get-Triggers([int]$Minutes, [bool]$AtStart) {
@@ -65,17 +71,20 @@ if ($elevated) {
 }
 
 & git -C $live config core.hooksPath tools/hooks
-Register-ScheduledTask -TaskName $sync -Action (Get-Action 'auto_sync.py' '') -Trigger (Get-Triggers 2 $elevated) -Settings (Get-Options 10) -Principal $worker -Description 'Publishes the edits in the live folder of the museum, and takes in what passed the tests on GitHub.' -Force | Out-Null
-Register-ScheduledTask -TaskName $agent -Action (Get-Action 'issues.py' 'work') -Trigger (Get-Triggers 5 $elevated) -Settings (Get-Options 70) -Principal $worker -Description 'Repairs issues and pull requests of the museum, one step in each run.' -Force | Out-Null
-Register-ScheduledTask -TaskName $notices -Action (Get-Action 'notices.py' '') -Trigger (Get-Triggers 2 $false) -Settings (Get-Options 5) -Principal $signedIn -Description 'Shows the notices of the museum automation while you are signed in.' -Force | Out-Null
+Set-Task $sync (Get-Action 'auto_sync.py' '') (Get-Triggers 2 $elevated) (Get-Options 10) $worker 'Publishes the edits in the live folder of the museum, and takes in what passed the tests on GitHub.'
+Set-Task $agent (Get-Action 'issues.py' 'work') (Get-Triggers 5 $elevated) (Get-Options 70) $worker 'Repairs issues and pull requests of the museum, one step in each run.'
+Set-Task $site (Get-Action 'launch_service.py' '') (Get-Triggers 2 $elevated) (Get-Options 0) $worker 'The website of the museum. It starts again within 2 minutes if it stops.'
+Set-Task $goLive (Get-Action 'go_live.py' '') (Get-Triggers 5 $elevated) (Get-Options 40) $worker 'Takes the newest tested version of the website of the museum live.'
+Set-Task $notices (Get-Action 'notices.py' '') (Get-Triggers 2 $false) (Get-Options 5) $signedIn 'Shows the notices of the museum automation while you are signed in.'
 
 if ($elevated) {
     $scheduler = New-Object -ComObject Schedule.Service
     $scheduler.Connect()
-    foreach ($name in $sync, $agent) {
+    foreach ($name in $atStart) {
         $task = $scheduler.GetFolder('\').GetTask($name)
         $rights, $grant = $task.GetSecurityDescriptor(4), "(A;;FA;;;$($identity.User.Value))"
         if (-not $rights.Contains($grant)) { $task.SetSecurityDescriptor($rights + $grant, 0) }
     }
 }
-Write-Output "Installed. The sync and the fixing agent start $(if ($elevated) { 'with Windows' } else { 'when you sign in. To start them with Windows, run this once in PowerShell as administrator' })."
+if ($locked) { Write-Output "Not changed, because they start with Windows: $($locked -join ', ')." }
+Write-Output "Installed. The other tasks start $(if ($elevated) { 'with Windows' } else { 'when you sign in. To start them with Windows, run this once in PowerShell as administrator' })."

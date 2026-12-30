@@ -15,11 +15,11 @@ Swarmholler Museum: a personal archive of artworks, exhibitions, exhibition spac
 
 **This folder is live. Do not edit, commit or switch branches in `swarmholler-records`.** A file that is saved here is public in some minutes. Work in a worktree and send a pull request: `docs/AUTOMATION.md` has the steps. Only `data/` is for work in this folder, and it is never published.
 
-**State:** the 3D rooms (`rooms/`, four skills) and the automation (`tools/`) work. There is no catalogue, website or service yet. Update this file in the same pull request that adds one of them. Do not describe something as working before it is.
+**State:** the 3D rooms (`rooms/`, four skills), the automation (`tools/`) and the website (`museum/`) work. The website is open on this PC only, at `http://127.0.0.1:8760`, and its catalogue is still empty. Update this file in the same pull request that changes this. Do not describe something as working before it is.
 
 ## The owner's decisions
 
-- **Order of work:** (1) choose the 3D modelling tools and skills, (2) catalogue a few sets of exhibition spaces and artworks as groundwork, (3) integrate with the neighbour's system. Do not start at step 3.
+- **Order of work:** (1) choose the 3D modelling tools and skills, (2) catalogue a few sets of exhibition spaces and artworks as groundwork, (3) integrate with the neighbour's system. The website came before step 2, at the owner's request (30 December 2026). References from the museum to the library are part of it. The library gets links to the museum only when the collection is strong enough. The rest of step 3 waits for step 2.
 - **Do not disturb the neighbour.** Its book and note search stays as it is. This is a separate system that follows the same logic.
 - **Separate code, linked data.** Exhibitions often cite philosophy and psychoanalytic texts, so a work or an exhibition must be able to point to a book in the library.
 - **Same way of running as the neighbour:** automatic pull requests, merge, deployment and going live, hosted on this PC, with automatic restart. The owner does not watch pull requests.
@@ -48,13 +48,22 @@ The repository is public. Artwork images, installation photographs, scans, 3D mo
 - New code in a new folder: add the folder to `PLACES` in the same pull request.
 - The guard cannot see that ordinary text is a catalogue record. Keep records and local results in `data/`.
 
+## The website
+
+Read `docs/WEBSITE.md` before you change `museum/`.
+
+- **The design is the library's.** The files that `tools/library_design.py` lists come from `swarmholler-AA` and must stay the same. To change one, change it in the library, then run `--take`. Words, colours of sections and everything about pictures are the museum's own.
+- **A new catalogue field** is one line in `museum/fields.py`, without a change to the database.
+- **Never name a private book of the library**, and never write to the library's database.
+- The service refuses requests that do not come from this PC. Do not remove this before the owner decided who can see the site.
+
 ## Architecture to mirror
 
 Read these in `..\swarmholler-AA\docs` before you build a part: `ARCHITECTURE.md`, `AUTO_SYNC.md`, `GOING_LIVE.md`, and `..\swarmholler-AA\babel\README.md`.
 
 **The application** is `babel/`: a Python standard-library HTTP server on loopback, SQLite in WAL mode, a separate worker process for slow jobs, and a React, Vite and Tailwind page that builds to one HTML file. A Cloudflare Tunnel makes the loopback port public.
 
-**The pipeline** has four independent parts, each a scheduled task. Three work here, and `docs/AUTOMATION.md` describes them:
+**The pipeline** has four independent parts, each a scheduled task. All four work here, and `docs/AUTOMATION.md` describes them:
 
 ```
 worktree -> pull request -> ci + owner-approval -> main
@@ -65,12 +74,12 @@ worktree -> pull request -> ci + owner-approval -> main
    go_live.py:   main -> release folder -> restart, health check, roll back on failure
 ```
 
-`go_live.py` is not here yet, because there is no service. Build it from the neighbour's together with the first service:
+`go_live.py` here is smaller than the neighbour's: there is one service, and the page is part of its release.
 
-- Services run from a release folder beside the live folder, never from the live folder. Only data stays in the live folder. `data_home.py` finds it through an environment variable.
+- The site runs from a release folder beside the live folder, never from the live folder. Only data stays in the live folder. `MUSEUM_DATA_ROOT` names it.
 - `tools/launch_service.py` starts the pinned commit, so a crash or a reboot loads tested code.
-- `tools/owner_only.py` must then also find changes to the database tables, as the neighbour's does.
-- A new database file must be in `DATABASES` in `go_live.py`, and that change must be live before the file arrives. Otherwise each release waits for the owner.
+- `tools/owner_only.py` also finds changes to the database tables.
+- `go_live.py` copies one database, `DATABASE`, before each release. Add a new database file there.
 
 **Headless** means: `pythonw.exe` in a hidden scheduled task with logon type S4U, a start at boot, and a trigger every 2 minutes that restarts a dead service. Each child process needs `CREATE_NO_WINDOW`; `powershell -WindowStyle Hidden` still flashes. The installers need one run in an elevated PowerShell.
 
@@ -86,8 +95,8 @@ The neighbour's tools hold these as constants in several files. An unchanged cop
 | Tasks `Swarmholler AA - …`, `Babel …` | `Swarmholler Museum - …` |
 | `SWARMHOLLER_*`, `BABEL_*` | `MUSEUM_*` |
 | `SWARMHOLLER_GH_TOKEN` | `MUSEUM_GH_TOKEN`: the neighbour's `-Remove` deletes its variable |
-| `swarmholler-release` | `swarmholler-museum-release`, when there is a service |
-| Ports 8743 and 8750 | 8760, when there is a service |
+| `swarmholler-release` | `swarmholler-museum-release` |
+| Ports 8743 and 8750 | 8760 |
 
 - **The tunnel is shared.** Add one hostname to the existing Cloudflare Tunnel. Do not replace its configuration, token or service: the library uses it.
 - **GitHub settings are not in the code:** the rule on `main` (checks `ci` and `owner-approval`), the environment `owner-approval` with a required reviewer, auto-merge, and the labels `agent-fix`, `agent-working`, `agent-pr` and `needs-owner`.
@@ -99,6 +108,7 @@ The library's data is in `..\swarmholler-AA\babel\data\user-library.sqlite3`. Bo
 - This project has its own database. It never writes to the library's database and adds no tables to it.
 - SQLite has no foreign keys between files. Store a reference with the library's `items.id` **and** a stable key (ISBN, DOI, or `item_files.sha256`), because the library removes and merges duplicate entries.
 - The library has private items of its members. A reference must not show a private title to a person who cannot see it there.
+- The museum reads the database file, read only. This needs no change in the library. If the two run on different PCs one day, it needs a read-only route.
 - Two patterns exist in the neighbour: a key with read-only routes for one account (`docs/TABLET.md`), and one identity for several products (`product_access`, `docs/SHARED_ACCOUNTS.md`). A successful sign-in does not give access to a product. Today the library checks only `product='library'`.
 
 ## 3D work
@@ -119,10 +129,9 @@ The library's data is in `..\swarmholler-AA\babel\data\user-library.sqlite3`. Bo
 Ask the owner, or record the answer here when it is made:
 
 - The method for sculpture, which is not tested
-- The catalogue fields and the first sets to catalogue
+- The first sets to catalogue. The fields in `museum/fields.py` are a first proposal
 - Who can see the site: only the owner, the library's members, or the public
 - Whether accounts are shared with the library
-- Whether the link to the library reads the database or uses a new read-only route
 
 ## Commands
 
@@ -134,6 +143,8 @@ py -3.14 -m venv .venv; .venv\Scripts\python.exe -m pip install -r requirements.
 .venv\Scripts\python.exe -m unittest test_rooms_measure                              # one file
 .venv\Scripts\python.exe -m unittest test_rooms_measure.Measuring.test_the_plan_is_compared_with_the_hang   # one test
 .venv\Scripts\python.exe tools\auto_sync.py --status                                  # the last result of the sync
+.venv\Scripts\python.exe tools\go_live.py --status                                    # which version of the site runs
+cd museum\frontend; npm ci; npm run build:live                                       # types and page
 ```
 
 To send a change:
@@ -145,6 +156,6 @@ git push -u origin <branch>; gh pr create --base main --fill; gh pr merge --auto
 git worktree remove ..\swarmholler-museum-agent-work\<name>; git branch -D <branch>   # when it is merged
 ```
 
-The tests make their own room and photographs. The test that starts Blender is skipped if Blender is not installed. There is no linter or frontend yet. When a frontend comes, use the commands of the neighbour: `npm run typecheck` and `npm run build:live` in the frontend folder.
+The tests make their own room and photographs. The test that starts Blender is skipped if Blender is not installed. There is no linter. `docs/WEBSITE.md` has the commands to look at the site with made-up data.
 
 Always use the Python of the `.venv` in the live folder: it has the pinned packages. A worktree has none of its own.
