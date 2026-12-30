@@ -28,3 +28,7 @@ def library() -> Path:
 
 def page() -> Path:
     return Path(os.environ.get("MUSEUM_PAGE") or CODE / "museum" / "frontend" / "dist-live" / "index.html")
+
+
+def viewer() -> Path:
+    return Path(os.environ.get("MUSEUM_VIEWER") or CODE / "museum" / "viewer" / "dist-live")

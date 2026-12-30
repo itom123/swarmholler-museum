@@ -23,7 +23,7 @@ export default defineConfig({
   base: './',
   plugins: [glassStart(), react(), tailwindcss(), viteSingleFile()],
   resolve: { alias: { '@': here('./src') } },
-  server: { proxy: { '/api': { target: service, changeOrigin: true } } },
+  server: { proxy: { '/api': { target: service, changeOrigin: true }, '/viewer': { target: service, changeOrigin: true } } },
   build: {
     outDir: 'dist-live',
     emptyOutDir: true,

@@ -38,3 +38,19 @@ export const EditIcon = (p: SVGProps<SVGSVGElement>) => (
     <path d="m14.5 6.6 2.9 2.9" />
   </svg>
 )
+export const WholeRoomIcon = (p: SVGProps<SVGSVGElement>) => (
+  <svg {...base(p)}>
+    <path d="M12 3.5 4 7.5v9l8 4 8-4v-9l-8-4Z" />
+    <path d="M12 12v8.5M12 12 4 7.5M12 12l8-4.5" />
+  </svg>
+)
+export const ExpandIcon = (p: SVGProps<SVGSVGElement>) => (
+  <svg {...base(p)}>
+    <path d="M14 4.5h5.5V10M10 19.5H4.5V14M19 5l-5.5 5.5M5 19l5.5-5.5" />
+  </svg>
+)
+export const ShrinkIcon = (p: SVGProps<SVGSVGElement>) => (
+  <svg {...base(p)}>
+    <path d="M19 10h-5V5M5 14h5v5M14 10l5.5-5.5M10 14l-5.5 5.5" />
+  </svg>
+)

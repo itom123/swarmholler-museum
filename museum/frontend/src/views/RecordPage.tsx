@@ -3,17 +3,17 @@ import { GlassButton } from '@/components/liquid-glass'
 import { A, navigate } from '@/app/router'
 import { toast } from '@/app/toast'
 import { pad } from '@/library/copy'
-import { modelAt, pictureAt, remove, restore, useCatalogue, type Catalogue, type Citation, type Entry, type Kind, type Linked } from '@/museum/catalogue'
+import { pictureAt, remove, restore, useCatalogue, type Catalogue, type Citation, type Entry, type Kind, type Linked } from '@/museum/catalogue'
 import { addressOf, KIND, life, sizeOf, span, when } from '@/museum/words'
 import { Art } from '@/ui/Art'
 import { BookRow } from '@/ui/BookRow'
 import { ConfirmDialog } from '@/ui/ConfirmDialog'
-import { DownloadIcon, ExternalIcon } from '@/ui/icons'
-import { Facts, PageHead, Panel, Rows, ValueRow } from '@/ui/kit'
+import { ExternalIcon } from '@/ui/icons'
+import { Facts, PageHead, Panel } from '@/ui/kit'
 import { MoreMenu } from '@/ui/MoreMenu'
 import { EditIcon } from '@/ui/museum-icons'
+import { Room } from '@/ui/Room'
 import { Shelf, unnumbered } from '@/ui/Shelf'
-import { SOFT } from '@/ui/tones'
 import { NotFound } from './NotFound'
 
 const HERO = '(max-width: 639px) 92vw, 560px'
@@ -89,8 +89,6 @@ export function Citations({ list }: { list: readonly Citation[] }) {
   )
 }
 
-const megabytes = (size: number) => `${(size / 1048576).toFixed(1)} MB`
-
 export function RecordPage({ kind, id }: { kind: Kind; id: string }) {
   const catalogue = useCatalogue()!
   const [asks, setAsks] = useState(false)
@@ -121,20 +119,10 @@ export function RecordPage({ kind, id }: { kind: Kind; id: string }) {
         )}
       />
       <Hero entry={entry} rows={factsOf(entry, catalogue)} />
+      {entry.models.length > 0 && <Room key={id} entry={entry} />}
       {entry.details.text && <Panel title="About"><div className="mb-about"><p>{entry.details.text}</p></div></Panel>}
       {works.length > 0 && <Panel title="Works"><Shelf items={works} whole besides={id} /></Panel>}
       {shown.length > 0 && <Panel title="Exhibitions"><Shelf items={shown} whole besides={id} /></Panel>}
-      {entry.models.length > 0 && (
-        <Panel title="3D room">
-          <Rows>
-            {entry.models.map((model) => (
-              <ValueRow key={model.name} label={model.label}>
-                <GlassButton asChild size="md" material="tinted" className={SOFT} icon={<DownloadIcon />} iconPosition="start"><a href={modelAt(entry, model)}>{megabytes(model.size)}</a></GlassButton>
-              </ValueRow>
-            ))}
-          </Rows>
-        </Panel>
-      )}
       {cites.length > 0 && <Panel title="References"><Citations list={cites} /></Panel>}
       {asks && <ConfirmDialog title={`Delete ${entry.title}?`} confirm="Delete" onConfirm={erase} onClose={() => setAsks(false)} />}
     </>
