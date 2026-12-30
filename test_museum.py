@@ -1,0 +1,301 @@
+import contextlib
+import hashlib
+import http.client
+import io
+import json
+import sqlite3
+import tempfile
+import threading
+import unittest
+from pathlib import Path
+
+from PIL import Image
+
+from museum import pictures
+from museum.catalogue import Catalogue, Refused
+from museum.fields import KINDS
+from museum.library import Library
+from museum.server import Museum
+
+COVER = "c" * 64
+LIBRARY = """
+CREATE TABLE items (id TEXT PRIMARY KEY, kind TEXT, title TEXT, subtitle TEXT, authors TEXT, language TEXT, year INTEGER, isbn TEXT, doi TEXT,
+  subjects TEXT DEFAULT '[]', keywords TEXT DEFAULT '[]', extra TEXT DEFAULT '{}', visibility TEXT, deleted_at TEXT, moderated_at TEXT);
+CREATE TABLE item_files (item_id TEXT, sha256 TEXT);
+CREATE TABLE covers (sha256 TEXT, width INTEGER, height INTEGER, tint TEXT, recipe INTEGER, hidden INTEGER);
+"""
+BOOKS = (
+    ("harbour", "Notes on the Harbour", '["Inès Varga"]', 1999, "978-1-000-00001-1", "public", COVER),
+    ("rain", "A Ledger of Rain", '["Tobias Achterberg"]', 2004, None, "public", "d" * 64),
+    ("secret", "A Private Diary", '["Mira Solberg"]', 2010, None, "private", "e" * 64),
+)
+
+
+def picture(width=600, height=400, form="PNG", colour="#336699"):
+    made = io.BytesIO()
+    Image.new("RGB", (width, height), colour).save(made, form)
+    return made.getvalue()
+
+
+class Place(unittest.TestCase):
+    def setUp(self):
+        folder = tempfile.TemporaryDirectory(ignore_cleanup_errors=True)
+        self.addCleanup(folder.cleanup)
+        self.root = Path(folder.name).resolve()
+        self.shelf = self.root / "library"
+        (self.shelf / "covers").mkdir(parents=True)
+        self.in_library(LIBRARY)
+        for item, title, authors, year, isbn, visibility, sha256 in BOOKS:
+            self.in_library(
+                "INSERT INTO items(id, kind, title, authors, year, isbn, visibility) VALUES ('%s', 'book', '%s', '%s', %s, %s, '%s'); INSERT INTO item_files VALUES ('%s', '%s');"
+                % (item, title, authors, year, f"'{isbn}'" if isbn else "NULL", visibility, item, sha256))
+        self.in_library(f"INSERT INTO covers VALUES ('{COVER}', 300, 450, '336699', 1, 0)")
+        (self.shelf / "covers" / f"{COVER}-160.webp").write_bytes(b"small cover")
+        self.library = Library(self.shelf)
+        self.museum = Catalogue(self.root / "museum", self.library, self.root / "rooms")
+
+    def in_library(self, script):
+        with contextlib.closing(sqlite3.connect(self.shelf / "user-library.sqlite3")) as conn:
+            conn.executescript(script)
+
+    def add(self, kind, title, **more):
+        return self.museum.save(None, {"kind": kind, "title": title, **more})
+
+    def record(self, record_id):
+        return next(one for one in self.museum.state()["records"] if one["id"] == record_id)
+
+    def refused(self, action, *args):
+        with self.assertRaises(Refused) as caught:
+            action(*args)
+        return caught.exception
+
+
+class Records(Place):
+    def test_a_record_keeps_its_fields_and_leaves_out_empty_ones(self):
+        work = self.add("work", "  Causeway ", details={"year": "1987", "height": "28,5", "medium": ""})
+        self.assertEqual(self.record(work)["title"], "Causeway")
+        self.assertEqual(self.record(work)["details"], {"year": "1987", "height": "28.5"})
+
+    def test_wrong_values_name_their_field(self):
+        for kind, details, field in (
+            ("work", {"height": "tall"}, "height"), ("work", {"width": "0"}, "width"), ("exhibition", {"from": "10 April"}, "from"), ("exhibition", {"from": "2026-13"}, "from"),
+            ("exhibition", {"form": "Party"}, "form"), ("artist", {"web": "javascript:alert(1)"}, "web"), ("space", {"room": "../secret"}, "room"),
+        ):
+            with self.subTest(details):
+                self.assertEqual(self.refused(self.museum.save, None, {"kind": kind, "title": "A", "details": details}).field, field)
+        self.assertEqual(self.refused(self.museum.save, None, {"kind": "work", "title": " "}).field, "title")
+        self.assertEqual(self.refused(self.museum.save, None, {"kind": "work", "title": "A", "details": {"price": "9"}}).status, 400)
+        self.assertEqual(self.refused(self.museum.save, None, {"kind": "book", "title": "A"}).status, 400)
+        self.assertEqual(self.museum.state()["records"], [])
+
+    def test_two_editors_do_not_overwrite_each_other(self):
+        work = self.add("work", "Causeway")
+        seen = self.record(work)["updatedAt"]
+        self.museum.save(work, {"title": "Causeway II", "updatedAt": seen})
+        self.assertEqual(self.refused(self.museum.save, work, {"title": "Old", "updatedAt": seen}).status, 409)
+        self.assertEqual(self.record(work)["title"], "Causeway II")
+
+    def test_links_join_the_right_kinds_in_order(self):
+        artist, space = self.add("artist", "Ines Varga"), self.add("space", "The Quiet Quarry")
+        works = [self.add("work", name, links=[{"to": artist}]) for name in ("One", "Two")]
+        show = self.add("exhibition", "Meridian", links=[{"to": space}, {"to": works[1], "number": "1"}, {"to": works[0], "number": "2"}])
+        found = [(link["to"], link["number"]) for link in self.museum.state()["links"] if link["from"] == show]
+        self.assertEqual(found, [(space, ""), (works[1], "1"), (works[0], "2")])
+        self.assertEqual(self.refused(self.museum.save, None, {"kind": "work", "title": "A", "links": [{"to": space}]}).status, 400)
+
+    def test_a_deleted_record_disappears_with_its_links_and_comes_back_with_them(self):
+        artist = self.add("artist", "Ines Varga")
+        work = self.add("work", "Causeway", links=[{"to": artist}])
+        self.museum.set_deleted(artist, True)
+        self.assertEqual((len(self.museum.state()["records"]), self.museum.state()["links"]), (1, []))
+        self.museum.save(work, {"title": "Causeway", "updatedAt": self.record(work)["updatedAt"], "links": []})
+        self.museum.set_deleted(artist, False)
+        self.assertEqual([link["to"] for link in self.museum.state()["links"]], [artist])
+
+    def test_a_3d_room_shows_only_its_known_files(self):
+        room = self.root / "rooms" / "quiet-quarry"
+        room.mkdir(parents=True)
+        for name in ("installed.glb", "room.json"):
+            (room / name).write_bytes(b"12345")
+        show = self.add("exhibition", "Meridian", details={"room": "quiet-quarry"})
+        self.assertEqual(self.record(show)["models"], [{"label": "Installed", "name": "installed.glb", "size": 5}])
+        self.assertEqual(self.museum.state()["rooms"], ["quiet-quarry"])
+
+    def test_every_field_has_a_form_the_page_knows(self):
+        self.assertLessEqual({field.form for fields in KINDS.values() for field in fields}, {"text", "long", "number", "date", "web", "choice", "room"})
+
+
+class References(Place):
+    def cite(self, **reference):
+        work = self.add("work", "Causeway", citations=[reference])
+        return work, self.museum.state()["citations"][0]
+
+    def test_a_library_book_brings_its_title_and_address(self):
+        _, one = self.cite(itemId="harbour", passage="p. 12")
+        self.assertEqual((one["title"], one["authors"], one["year"], one["passage"]), ("Notes on the Harbour", ["Inès Varga"], "1999", "p. 12"))
+        self.assertTrue(one["item"]["address"].endswith("/item/harbour"))
+        self.assertEqual(one["item"]["file"]["cover"], {"width": 300, "height": 450, "tint": "336699", "version": "cccccccccc-1"})
+
+    def test_a_book_that_the_library_merged_is_found_by_its_other_keys(self):
+        self.cite(itemId="harbour")
+        self.in_library("UPDATE items SET id='merged', isbn='9781000000011' WHERE id='harbour'; DELETE FROM item_files WHERE item_id='harbour'")
+        self.assertEqual(self.museum.state()["citations"][0]["item"]["id"], "merged")
+
+    def test_a_book_that_left_the_library_keeps_its_title_here(self):
+        self.cite(itemId="rain")
+        self.in_library("DELETE FROM items WHERE id='rain'")
+        one = self.museum.state()["citations"][0]
+        self.assertEqual((one["title"], one["item"], one["hidden"]), ("A Ledger of Rain", None, False))
+
+    def test_a_private_book_is_never_named(self):
+        self.assertEqual(self.refused(self.museum.save, None, {"kind": "work", "title": "A", "citations": [{"itemId": "secret"}]}).field, "citations")
+        self.assertEqual(self.library.search("diary"), [])
+        work, _ = self.cite(itemId="rain", note="Kept")
+        self.in_library("UPDATE items SET visibility='private' WHERE id='rain'")
+        one = self.museum.state()["citations"][0]
+        self.assertTrue(one["hidden"])
+        self.assertNotIn("Ledger", json.dumps(self.museum.state()))
+        self.museum.save(work, {"title": "Causeway", "updatedAt": self.record(work)["updatedAt"], "citations": [{"id": one["id"], "note": "Kept"}]})
+        self.in_library("UPDATE items SET visibility='public' WHERE id='rain'")
+        self.assertEqual(self.museum.state()["citations"][0]["title"], "A Ledger of Rain")
+
+    def test_a_book_outside_the_library_can_be_typed(self):
+        _, one = self.cite(title="A Made-up Guide", authors=["Priya Raman", ""], year="1999")
+        self.assertEqual((one["title"], one["authors"], one["item"]), ("A Made-up Guide", ["Priya Raman"], None))
+
+    def test_search_ignores_accents_and_puts_titles_first(self):
+        self.assertEqual([book["id"] for book in self.library.search("ines")], ["harbour"])
+        self.in_library("INSERT INTO items(id, kind, title, authors, visibility) VALUES ('b', 'book', 'About', '[\"Harbour Press\"]', 'public')")
+        self.assertEqual([book["id"] for book in self.library.search("harbour")], ["harbour", "b"])
+        self.assertEqual(self.library.search(" "), [])
+
+    def test_the_library_is_only_read(self):
+        before = hashlib.sha256((self.shelf / "user-library.sqlite3").read_bytes()).hexdigest()
+        self.cite(itemId="harbour")
+        self.library.search("rain")
+        self.assertEqual(hashlib.sha256((self.shelf / "user-library.sqlite3").read_bytes()).hexdigest(), before)
+
+    def test_the_museum_works_without_the_library(self):
+        museum = Catalogue(self.root / "alone", Library(self.root / "nothing"), self.root / "rooms")
+        museum.save(None, {"kind": "work", "title": "A", "citations": [{"title": "Typed"}]})
+        self.assertEqual((museum.state()["library"], len(museum.state()["citations"]), museum.library.search("a")), ("", 1, []))
+        self.assertFalse((self.root / "nothing").exists())
+
+
+class Pictures(Place):
+    def test_a_picture_is_kept_whole_and_made_smaller(self):
+        work, body = self.add("work", "Causeway"), picture(1000, 500)
+        self.museum.add_picture(work, "causeway.png", "In the first room", body)
+        shown = self.record(work)["pictures"][0]
+        self.assertEqual((shown["width"], shown["height"], shown["tint"], shown["caption"]), (1000, 500, "336699", "In the first room"))
+        row = self.museum.picture(shown["id"])
+        self.assertEqual(pictures.original(self.museum.data, row["sha256"], "png").read_bytes(), body)
+        sizes = [Image.open(io.BytesIO(pictures.read(self.museum.data, row["sha256"], width))).size for width in pictures.WIDTHS]
+        self.assertEqual(sizes, [(160, 80), (320, 160), (640, 320), (1000, 500), (1000, 500)])
+
+    def test_a_turned_photograph_stands_upright(self):
+        made, exif = io.BytesIO(), Image.Exif()
+        exif[0x0112] = 6
+        Image.new("RGB", (400, 200)).save(made, "JPEG", exif=exif)
+        self.assertEqual(pictures.add(self.museum.data, made.getvalue())["width"], 200)
+
+    def test_other_files_are_refused(self):
+        work = self.add("work", "Causeway")
+        for body in (b"", b"<svg xmlns='http://www.w3.org/2000/svg'/>", picture()[:80]):
+            with self.subTest(body[:5]):
+                self.assertEqual(self.refused(self.museum.add_picture, work, "a.png", "", body).status, 400)
+
+    def test_the_editor_orders_captions_and_removes_pictures(self):
+        work = self.add("work", "Causeway")
+        for colour in ("red", "green", "blue"):
+            self.museum.add_picture(work, f"{colour}.png", "", picture(colour=colour))
+        red, green, blue = (one["id"] for one in self.record(work)["pictures"])
+        self.museum.save(work, {"title": "Causeway", "updatedAt": self.record(work)["updatedAt"], "pictures": [{"id": blue, "caption": "Last"}, {"id": red}]})
+        self.assertEqual([(one["id"], one["caption"]) for one in self.record(work)["pictures"]], [(blue, "Last"), (red, "")])
+
+
+class Website(Place):
+    def setUp(self):
+        super().setUp()
+        self.page = self.root / "index.html"
+        self.page.write_text("<!doctype html><title>Museum</title>" + " " * 2000, encoding="utf-8")
+        self.site = Museum(0, self.museum, self.page)
+        self.port = self.site.server_address[1]
+        threading.Thread(target=self.site.serve_forever, kwargs={"poll_interval": 0.02}, daemon=True).start()
+        self.addCleanup(self.site.server_close)
+        self.addCleanup(self.site.shutdown)
+
+    def ask(self, method, path, body=None, **headers):
+        conn = http.client.HTTPConnection("127.0.0.1", self.port, timeout=10)
+        try:
+            given = json.dumps(body).encode() if isinstance(body, dict) else body
+            conn.request(method, path, given, {"X-Museum": "1", **{name.replace("_", "-"): value for name, value in headers.items()}})
+            answer = conn.getresponse()
+            return answer.status, answer.read(), answer.headers
+        finally:
+            conn.close()
+
+    def test_a_record_is_made_changed_deleted_and_restored(self):
+        status, body, _ = self.ask("POST", "/api/v1/records", {"kind": "artist", "title": "Ines Varga"})
+        made = json.loads(body)
+        self.assertEqual((status, made["state"]["records"][0]["title"]), (201, "Ines Varga"))
+        address = f"/api/v1/records/{made['id']}"
+        changed = {"title": "Inès Varga", "updatedAt": made["state"]["records"][0]["updatedAt"]}
+        self.assertEqual(json.loads(self.ask("PUT", address, changed)[1])["state"]["records"][0]["title"], "Inès Varga")
+        self.assertEqual(json.loads(self.ask("DELETE", address)[1])["state"]["records"], [])
+        self.assertEqual(len(json.loads(self.ask("POST", f"{address}/restore")[1])["state"]["records"]), 1)
+        status, body, _ = self.ask("PUT", address, changed)
+        self.assertEqual((status, json.loads(body)["field"]), (409, ""))
+
+    def test_pictures_covers_and_rooms_are_served(self):
+        work = self.add("work", "Causeway")
+        self.assertEqual(self.ask("POST", f"/api/v1/records/{work}/pictures?name=a.png&caption=First", picture())[0], 201)
+        shown = self.record(work)["pictures"][0]
+        status, body, headers = self.ask("GET", f"/api/v1/pictures/{shown['id']}/320")
+        self.assertEqual((status, headers["Content-Type"], body[8:12]), (200, "image/webp", b"WEBP"))
+        self.assertEqual(self.ask("GET", f"/api/v1/pictures/{shown['id']}")[1], picture())
+        self.assertEqual(self.ask("GET", "/api/v1/library/harbour/cover/640")[1], b"small cover")
+        self.assertEqual(self.ask("GET", "/api/v1/library/secret/cover/160")[0], 404)
+        room = self.root / "rooms" / "quarry"
+        room.mkdir(parents=True)
+        (room / "planned.glb").write_bytes(b"model")
+        (room / "room.json").write_bytes(b"{}")
+        self.assertEqual(self.ask("GET", "/api/v1/rooms/quarry/planned.glb")[0], 404)
+        self.add("exhibition", "Meridian", details={"room": "quarry"})
+        self.assertEqual(self.ask("GET", "/api/v1/rooms/quarry/planned.glb")[1], b"model")
+        self.assertEqual(self.ask("GET", "/api/v1/rooms/quarry/room.json")[0], 404)
+
+    def test_only_this_computer_gets_in(self):
+        for headers in ({"Host": "museum.example.org"}, {"Host": f"127.0.0.1.example.org:{self.port}"}, {"CF_Connecting_IP": "203.0.113.9"}):
+            with self.subTest(headers):
+                self.assertEqual(self.ask("GET", "/api/v1/state", **headers)[0], 403)
+
+    def test_another_website_cannot_change_the_catalogue(self):
+        self.assertEqual(self.ask("POST", "/api/v1/records", {"kind": "artist", "title": "A"}, X_Museum="")[0], 403)
+        self.assertEqual(self.museum.state()["records"], [])
+
+    def test_each_address_of_the_site_opens_the_page_and_unknown_data_does_not(self):
+        for path in ("/", "/works", "/work/some-id"):
+            status, _, headers = self.ask("GET", path)
+            self.assertEqual((status, headers["Content-Type"]), (200, "text/html; charset=utf-8"))
+        self.assertEqual(self.ask("GET", "/", If_None_Match=headers["ETag"])[0], 304)
+        for path in ("/api/v1/nothing", "/api/v2/state", "/api/v1/pictures/../state"):
+            self.assertEqual(self.ask("GET", path)[0], 404)
+        self.page.unlink()
+        self.assertEqual(self.ask("GET", "/")[0], 503)
+
+    def test_a_same_state_is_not_sent_twice(self):
+        _, _, headers = self.ask("GET", "/api/v1/state")
+        self.assertEqual(self.ask("GET", "/api/v1/state", If_None_Match=headers["ETag"])[0], 304)
+        self.add("artist", "Ines Varga")
+        self.assertEqual(self.ask("GET", "/api/v1/state", If_None_Match=headers["ETag"])[0], 200)
+
+    def test_bad_requests_get_an_answer(self):
+        self.assertEqual(self.ask("POST", "/api/v1/records", b"not json")[0], 400)
+        self.assertEqual(self.ask("POST", "/api/v1/records", b"[1]")[0], 400)
+        self.assertEqual(self.ask("POST", "/api/v1/records", b"", Content_Length="99999999999")[0], 413)
+        self.assertEqual(json.loads(self.ask("GET", "/api/v1/health")[1]), {"ok": True, "changing": 0, "release": ""})
+
+
+if __name__ == "__main__":
+    unittest.main()

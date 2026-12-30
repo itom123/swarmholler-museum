@@ -3,23 +3,35 @@ from __future__ import annotations
 import argparse
 import fnmatch
 import os
+import re
 import subprocess
 from pathlib import Path
 
 OWNER_ONLY = (
     ".github/*", ".claude/*", ".gitignore", ".gitattributes", "AGENTS.md", "CLAUDE.md", "ops/*", "tools/*", "requirements.txt",
-    "test_guard.py", "test_auto_sync.py", "test_issues.py", "test_owner_only.py",
+    "museum/schema.sql", "museum/frontend/package.json", "museum/frontend/package-lock.json", "museum/frontend/vite.config.ts",
+    "test_guard.py", "test_auto_sync.py", "test_issues.py", "test_owner_only.py", "test_go_live.py",
 )
+TABLES = re.compile(r"(?i)\b(?:create|alter|drop)\s+(?:virtual\s+)?(?:table|index|trigger|view)\b")
+TESTS = "test_*.py"
 
 
 def git(*args: str, cwd: Path | None = None) -> str:
     return subprocess.run(["git", *args], cwd=cwd, check=True, stdout=subprocess.PIPE).stdout.decode("utf-8", "replace")
 
 
+def changes_tables(start: str, head: str, name: str, cwd: Path | None) -> bool:
+    if not name.endswith(".py") or fnmatch.fnmatchcase(name, TESTS):
+        return False
+    lines = git("diff", "--unified=0", "--no-renames", start, head, "--", name, cwd=cwd).splitlines()
+    return any(TABLES.search(line) for line in lines if line.startswith(("+", "-")))
+
+
 def sensitive(base: str, head: str, cwd: Path | None = None) -> list[str]:
     start = git("merge-base", base, head, cwd=cwd).strip()
     names = git("diff", "--name-only", "-z", "--no-renames", start, head, cwd=cwd).split("\0")
-    return [name for name in names if any(fnmatch.fnmatchcase(name, pattern) for pattern in OWNER_ONLY)]
+    found = [name for name in names if any(fnmatch.fnmatchcase(name, pattern) for pattern in OWNER_ONLY)]
+    return found + [name for name in names if name not in found and changes_tables(start, head, name, cwd)]
 
 
 def main(arguments: list[str] | None = None) -> int:
