@@ -46,7 +46,7 @@ function Editor({ kind, entry }: { kind: Kind; entry?: Entry }) {
       let at = await save(savedId, {
         kind, title, details, updatedAt: version,
         links: LINKED[kind].flatMap((other) => links[other] ?? []),
-        citations: cites.map(({ id: known, itemId, title: named, authors, year, passage, note }) => ({ id: known, itemId, title: named, authors: authors.split(',').map((name) => name.trim()).filter(Boolean), year, passage, note })),
+        citations: cites.map(({ id: known, itemId, title: named, authors, year, code, passage, note }) => ({ id: known, itemId, title: named, authors: authors.split(',').map((name) => name.trim()).filter(Boolean), year, code, passage, note })),
         pictures: pictures.filter((picture) => picture.id).map((picture) => ({ id: picture.id!, caption: picture.caption })),
       })
       setSavedId(at)

@@ -16,7 +16,7 @@ export type Entry = {
   models: Model[]
 }
 export type Link = { from: string; to: string; number: string }
-export type Citation = { id: string; record: string; title: string; authors: string[]; year: string; passage: string; note: string; hidden: boolean; item: LibraryBook | null }
+export type Citation = { id: string; record: string; title: string; authors: string[]; year: string; code: string; passage: string; note: string; hidden: boolean; item: LibraryBook | null }
 type State = { fields: Record<Kind, Field[]>; records: Entry[]; links: Link[]; citations: Citation[]; library: string; rooms: string[] }
 export type Linked = { entry: Entry; number: string }
 

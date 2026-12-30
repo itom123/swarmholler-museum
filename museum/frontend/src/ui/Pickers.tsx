@@ -15,7 +15,7 @@ const MOST = 6
 const WAIT_MS = 250
 
 export type LinkDraft = { to: string; number: string }
-export type CiteDraft = { key: string; id?: string; itemId?: string; book: LibraryBook | null; hidden?: boolean; title: string; authors: string; year: string; passage: string; note: string }
+export type CiteDraft = { key: string; id?: string; itemId?: string; book: LibraryBook | null; hidden?: boolean; title: string; authors: string; year: string; code: string; passage: string; note: string }
 
 function Remove({ name, onClick }: { name: string; onClick: () => void }) {
   return <GlassButton size="md" className="w-10 !px-0" aria-label={`Remove ${name}`} title="Remove" onClick={onClick}><CloseIcon /></GlassButton>
@@ -92,7 +92,7 @@ export function ReferencePicker({ cites, onChange }: { cites: readonly CiteDraft
   const books = useLibrarySearch(q)
   const chosen = new Set(cites.map((one) => one.itemId))
   const add = (book: LibraryBook | null) => {
-    onChange([...cites, { key: crypto.randomUUID(), itemId: book?.id, book, title: book?.title ?? q.trim(), authors: '', year: '', passage: '', note: '' }])
+    onChange([...cites, { key: crypto.randomUUID(), itemId: book?.id, book, title: book?.title ?? q.trim(), authors: '', year: '', code: '', passage: '', note: '' }])
     setQ('')
   }
   const set = (at: number, change: Partial<CiteDraft>) => onChange(cites.map((one, n) => (n === at ? { ...one, ...change } : one)))
@@ -116,6 +116,7 @@ export function ReferencePicker({ cites, onChange }: { cites: readonly CiteDraft
                   {isTyped && <TextField label="Title" name={`title-${one.key}`} value={one.title} onChange={(title) => set(at, { title })} />}
                   {isTyped && <TextField label="Authors" name={`authors-${one.key}`} value={one.authors} placeholder="Name, name" onChange={(authors) => set(at, { authors })} />}
                   {isTyped && <TextField label="Year" name={`year-${one.key}`} value={one.year} onChange={(year) => set(at, { year })} />}
+                  {isTyped && <TextField label="ISBN or DOI" name={`code-${one.key}`} value={one.code} onChange={(code) => set(at, { code })} />}
                   <TextField label="Pages" name={`passage-${one.key}`} value={one.passage} placeholder="p. 12" onChange={(passage) => set(at, { passage })} />
                   <TextField label="Note" name={`note-${one.key}`} value={one.note} onChange={(note) => set(at, { note })} />
                 </div>

@@ -30,6 +30,25 @@ def bare(code: str | None) -> str:
     return re.sub(r"[^0-9X]", "", (code or "").upper())
 
 
+def isbn(code: str | None) -> str:
+    digits = bare(code)
+    if not re.fullmatch(r"\d{9}[0-9X]", digits):
+        return digits
+    body = f"978{digits[:9]}"
+    return f"{body}{-weight(body) % 10}"
+
+
+def weight(digits: str) -> int:
+    return sum(int(digit) * (3 if at % 2 else 1) for at, digit in enumerate(digits))
+
+
+def is_isbn(code: str) -> bool:
+    digits = bare(code)
+    if re.fullmatch(r"\d{9}[0-9X]", digits):
+        return sum((10 - at) * (10 if digit == "X" else int(digit)) for at, digit in enumerate(digits)) % 11 == 0
+    return bool(re.fullmatch(r"97[89]\d{10}", digits)) and weight(digits) % 10 == 0
+
+
 def names(value: str | None) -> list[str]:
     with contextlib.suppress(ValueError, TypeError):
         found = json.loads(value or "[]")
@@ -87,12 +106,12 @@ class Library:
             return {}
         by: dict[tuple[str, str], sqlite3.Row] = {}
         for row in self.rows():
-            for key, value in (("doi", (row["doi"] or "").lower()), ("isbn", bare(row["isbn"])), ("sha256", row["sha256"]), ("item", row["id"])):
+            for key, value in (("doi", (row["doi"] or "").lower()), ("isbn", isbn(row["isbn"])), ("sha256", row["sha256"]), ("item", row["id"])):
                 if value:
                     by.setdefault((key, value), row)
         found = {}
         for one in citations:
-            keys = (("item", one["item_id"]), ("sha256", one["sha256"]), ("isbn", bare(one["isbn"])), ("doi", (one["doi"] or "").lower()))
+            keys = (("item", one["item_id"]), ("sha256", one["sha256"]), ("isbn", isbn(one["isbn"])), ("doi", (one["doi"] or "").lower()))
             row = next((by[key] for key in keys if key[1] and key in by), None)
             if row:
                 found[one["id"]] = shown(row)

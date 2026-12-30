@@ -41,7 +41,7 @@ The museum reads the library's database file directly and cannot write to it. Th
 - A reference keeps the library's `items.id`, and also ISBN, DOI and SHA-256. If the library merges two entries, the museum finds the book by the other keys.
 - Only public books are found. If a book becomes private later, the page shows "Private in the library" and not its title.
 - If a book leaves the library, its title stays here without a link.
-- A book that is not in the library can be typed. When the library gets a book with the same ISBN or DOI, only a reference that has that key finds it.
+- A book that is not in the library can be typed. Give its ISBN or DOI: when the library gets the book, the reference then finds it by itself.
 - In the search, each book shows the records that refer to it.
 
 `MUSEUM_LIBRARY_DATA` and `MUSEUM_LIBRARY_ORIGIN` change where the library's data and address are.
