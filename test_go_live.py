@@ -15,7 +15,7 @@ import go_live
 import launch_service
 
 TOOLS = Path(__file__).resolve().parent / "tools"
-PAGE = "museum/frontend/package.json"
+PAGE, VIEWER = "museum/frontend/package.json", "museum/viewer/package.json"
 
 
 class Site(Folders):
@@ -75,6 +75,12 @@ class GoingLive(Site):
         self.assertFalse((release / "museum/frontend/node_modules").exists())
         self.assertFalse((release / "docs").exists())
         self.assertEqual(self.go(), f"Current: {self.one[:7]}")
+
+    def test_each_part_with_its_own_packages_is_built(self):
+        two = self.merge(VIEWER, "{}\n")
+        self.assertEqual(self.go(), f"Took {two[:7]} live")
+        viewer = self.home / "releases" / two / "museum/viewer"
+        self.assertEqual((any((viewer / "dist-live").iterdir()), (viewer / "node_modules").exists()), (True, False))
 
     def test_a_change_outside_the_site_restarts_nothing(self):
         self.go()

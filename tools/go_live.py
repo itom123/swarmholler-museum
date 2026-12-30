@@ -83,9 +83,12 @@ def build(commit: str) -> None:
     folder.mkdir(parents=True)
     with tarfile.open(fileobj=io.BytesIO(sync.raw("archive", "--format=tar", commit, "--", *PARTS))) as packed:
         packed.extractall(folder, filter="data")
-    npm(folder / PAGE, "ci", "--ignore-scripts", "--no-audit", "--no-fund")
-    npm(folder / PAGE, "run", "build:live")
-    shutil.rmtree(folder / PAGE / "node_modules")
+    for part in sorted(path.parent for path in (folder / "museum").glob("*/package.json")):
+        npm(part, "ci", "--ignore-scripts", "--no-audit", "--no-fund")
+        npm(part, "run", "build:live")
+        shutil.rmtree(part / "node_modules")
+        if not any((part / "dist-live").glob("*")):
+            raise Failure(f"the build of {part.name} made nothing")
     if not (folder / PAGE / "dist-live" / "index.html").is_file():
         raise Failure("the build made no page")
     sync.write(folder / launcher.MARKER, {"commit": commit, "builtUTC": sync.now()})
