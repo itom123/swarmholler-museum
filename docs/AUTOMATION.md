@@ -34,6 +34,8 @@ git worktree add ..\swarmholler-museum-agent-work\<name> -b <branch> origin/main
 - Send a pull request into `main` and turn on auto-merge: `gh pr merge <number> --auto --squash`.
 - When it is merged, remove the worktree and its local branch.
 
+CI takes about 2 minutes. A merged change is in the live folder about 5 minutes later.
+
 ## Sync
 
 The task `Swarmholler Museum - sync` runs `tools/auto_sync.py` every 2 minutes. Each run:
