@@ -4,7 +4,7 @@ import { A, navigate } from '@/app/router'
 import { toast } from '@/app/toast'
 import { pad } from '@/library/copy'
 import { modelAt, pictureAt, remove, restore, useCatalogue, type Catalogue, type Citation, type Entry, type Kind, type Linked } from '@/museum/catalogue'
-import { addressOf, KIND, life, sizeOf, span } from '@/museum/words'
+import { addressOf, KIND, life, sizeOf, span, when } from '@/museum/words'
 import { Art } from '@/ui/Art'
 import { BookRow } from '@/ui/BookRow'
 import { ConfirmDialog } from '@/ui/ConfirmDialog'
@@ -17,7 +17,7 @@ import { SOFT } from '@/ui/tones'
 import { NotFound } from './NotFound'
 
 const HERO = '(max-width: 639px) 92vw, 560px'
-const ELSEWHERE = new Set(['text', 'web', 'from', 'to', 'height', 'width', 'depth', 'born', 'died', 'room', 'address', 'city', 'country'])
+const ELSEWHERE = new Set(['text', 'web', 'from', 'to', 'opening', 'height', 'width', 'depth', 'born', 'died', 'room', 'address', 'city', 'country'])
 
 function Names({ items }: { items: readonly Linked[] }) {
   return <>{items.map(({ entry }, at) => <Fragment key={entry.id}>{at > 0 && ', '}<A to={addressOf(entry)}>{entry.title}</A></Fragment>)}</>
@@ -34,12 +34,12 @@ function factsOf(entry: Entry, catalogue: Catalogue): [string, ReactNode][] {
   }
   const special: [string, ReactNode][] = {
     work: [['Size', sizeOf(details)]] as [string, ReactNode][],
-    exhibition: [['Dates', span(details.from, details.to)], ['Space', near('space')], ['Artists', near('artist')]] as [string, ReactNode][],
+    exhibition: [['Dates', span(details.from, details.to)], ['Opening', when(details.opening)], ['Space', near('space')], ['Artists', near('artist')]] as [string, ReactNode][],
     artist: [['Life', life(details)]] as [string, ReactNode][],
     space: [['Address', [details.address, details.city, details.country].filter(Boolean).join(', ')]] as [string, ReactNode][],
   }[entry.kind]
   const plain = catalogue.fields[entry.kind].filter(({ name }) => !ELSEWHERE.has(name)).map(({ name, label }): [string, ReactNode] => [label, details[name]])
-  const after = entry.kind === 'work' ? plain.findIndex(([label]) => label === 'Edition') : 1
+  const after = entry.kind === 'work' ? plain.findIndex(([label]) => label === 'Duration') : 1
   const web = details.web && <a className="quiet-link" href={details.web} target="_blank" rel="noopener noreferrer">{new URL(details.web).hostname.replace(/^www\./, '')}<ExternalIcon /></a>
   const rows: [string, ReactNode][] = [...plain.slice(0, after), ...special, ...plain.slice(after), ['Website', web]]
   return rows.filter(([, value]) => value)
