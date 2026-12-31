@@ -44,6 +44,8 @@ The page of an exhibition shows its room. `src/ui/Room.tsx` is the panel, and `m
 - **The label finds the record by title.** The title of the work in `room.json` must be the title of a work in the exhibition, or one of its other titles (separate them with `;`).
 - **All versions have the same coordinates**, so the view stays the same when you change the version. `photoreal.ply` has no works in it: the viewer uses the positions from `installed.glb`.
 - **The first view** shows all works. If works hang on opposite walls, it looks into the room from above. Walls, ceiling and works are visible only from their front.
+- **A closed room** has nodes of the kinds `floor` and `ceiling` in `installed.glb`. Its ceiling disappears when you look from above it. Its photo-real version starts inside the room, at the height of the eyes, and the view stays inside.
+- **Glass** (a material with transmission) shows reflections of a plain studio, because the room itself has no lamps to reflect.
 - A print and a projection have their true colours, without light or shadow. Everything else has light.
 - A file of more than 40 MB waits for a click.
 
