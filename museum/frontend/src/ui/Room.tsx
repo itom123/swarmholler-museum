@@ -62,6 +62,10 @@ export function Room({ entry }: { entry: Entry }) {
     const watch: Watch = { onPick: setPicked, onMove: setWhole }
     setPhase('loading')
     setShare(null)
+    if (!viewer.current) {
+      setPicked(null)
+      setWhole(true)
+    }
     viewer.current ??= import(/* @vite-ignore */ VIEWER).then((part: { open: (host: HTMLElement, watch: Watch) => Viewer }) => part.open(host.current!, watch))
     const opened = viewer.current
     opened.then((room) => room.show({ address, touch: measured }, (part) => { if (isLatest) setShare(part) })).then(
@@ -78,7 +82,10 @@ export function Room({ entry }: { entry: Entry }) {
     return () => { isLatest = false }
   }, [isWanted, address, measured, attempt])
 
-  useEffect(() => () => { void viewer.current?.then((room) => room.close(), () => {}) }, [])
+  useEffect(() => () => {
+    void viewer.current?.then((room) => room.close(), () => {})
+    viewer.current = null
+  }, [])
 
   useEffect(() => {
     const changed = () => {
