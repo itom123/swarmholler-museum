@@ -19,7 +19,7 @@ type Viewer = {
 type Watch = { onPick: (title: string | null) => void; onMove: (isWhole: boolean) => void }
 
 const VIEWER = '/viewer/room.js'
-const MOST_AT_ONCE = 40 * 1048576
+const MOST_AT_ONCE = 64 * 1048576
 const NEAR = '400px'
 const megabytes = (size: number) => `${(size / 1048576).toFixed(1)} MB`
 const first = (models: readonly Model[]) => models.find(({ name }) => name === 'installed.glb') ?? models.at(-1)!
