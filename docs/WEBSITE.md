@@ -47,7 +47,7 @@ The page of an exhibition shows its room. `src/ui/Room.tsx` is the panel, and `m
 - **A closed room** has nodes of the kinds `floor` and `ceiling` in `installed.glb`. Its ceiling disappears when you look from above it. Its photo-real version starts inside the room, at the height of the eyes, and the view stays inside.
 - **Glass** (a material with transmission) shows reflections of a plain studio, because the room itself has no lamps to reflect.
 - A print and a projection have their true colours, without light or shadow. Everything else has light.
-- A file of more than 40 MB waits for a click.
+- A file of more than 64 MB waits for a click.
 
 The viewer is a separate package because the packages of `frontend` are the library's. The page loads it only when a room comes near the screen, and loads Spark (2.7 MB) only for a photo-real room. It sends nothing to a different server.
 
