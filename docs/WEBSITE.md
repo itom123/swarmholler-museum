@@ -29,23 +29,45 @@ There are four kinds: **work**, **exhibition** (also for projects), **artist** a
 - **A new field** is one line in `fields.py`. The editor and the record page then show it. The database does not change.
 - **Links:** a work has artists. An exhibition has works, artists and spaces. A work in an exhibition can have its number from the list of works.
 - **References:** each record can have books, with pages and a note.
-- **3D room:** the field `room` is the name of a folder in `data/rooms`. The page then shows `planned.glb`, `installed.glb` and `photoreal.ply`, and gives them as downloads. Positions stay in `room.json` and `measured.json`; the catalogue does not copy them.
+- An exhibition or a space can have one or more 3D rooms. Positions stay in `room.json` and `measured.json`. The catalogue does not copy them.
 - **Dates** can be a day, a month or a year: `2026-04-05`, `2026-04`, `2026`.
 - A deleted record stays in the database. The notice after a delete has Undo.
 
 If a record changed in another window meanwhile, the editor refuses to save the old copy.
 
+## Enter the rooms
+
+In the editor, select **Add room**. Enter a name and select a folder. The list includes each folder in `data/rooms` that has `installed.glb`, `photoreal.ply` or `planned.glb`. Use the arrows to move a room. The work IDs move with it. Use the cross to remove a room from the list. This keeps the model files and the work records.
+
+For an import, give `details.rooms` as a JSON list. For example, if two work records have the IDs `w1` and `w2`, use this form.
+
+```json
+{
+  "rooms": [
+    { "id": "east", "label": "East hall", "folder": "east-hall", "works": ["w2", "w1"] },
+    { "id": "west", "label": "West hall", "folder": "west-hall" }
+  ]
+}
+```
+
+- Give each room a different `id`. For the ID and the folder name, use 1 to 81 lower-case letters, digits or hyphens. Start with a letter or digit. Keep the ID when you change the name or folder.
+- `works` is optional. Use the IDs of work records in the order in which they must appear. The **Works** section follows the room order. Works with no room come last. If no room has a work list, the page uses the order of the exhibition links.
+- The service also reads the old JSON list in a text field. The single field `room` still gives the folder for one room. The page uses it if no room in the list has a model. The facts do not show either field.
+
 ## The 3D room
 
-The page of an exhibition shows its room. `src/ui/Room.tsx` is the panel, and `museum/viewer` draws the room.
+The page shows **3D room** or **3D rooms**. `src/ui/Room.tsx` is the panel, and `museum/viewer` draws the room.
+
+Select a room above the picture. Use the arrow keys to change the selection. On a phone, slide the names to the side. If both versions are available, select **Installed** or **Photo-real**. The three dots give the downloads for this room, including **Planned** if available.
+
+Use **Show in 3D** beside a group of works to go to that room. On a work page, **See it in the room** opens `/exhibition/<id>?room=<room-id>&work=<work-id>`. The viewer goes near the work if it can find its title in the model. Otherwise it shows the room and the work label.
 
 - **To move:** drag to turn, and use two fingers or the wheel to go nearer. The wheel moves the room only after a click in it, or in full screen. Before that it scrolls the page.
 - **To see one work:** click it, or use the left and right arrow keys. The label then opens the record of the work. Home and Escape show the full room again.
 - **The label finds the record by title.** The title of the work in `room.json` must be the title of a work in the exhibition, or one of its other titles (separate them with `;`).
 - **All versions have the same coordinates**, so the view stays the same when you change the version. `photoreal.ply` has no works in it: the viewer uses the positions from `installed.glb`.
-- **The first view** shows all works. If works hang on opposite walls, it looks into the room from above. Walls, ceiling and works are visible only from their front.
-- **A closed room** has nodes of the kinds `floor` and `ceiling` in `installed.glb`. Its ceiling disappears when you look from above it. Its photo-real version starts inside the room, at the height of the eyes, and the view stays inside.
-- **Several rooms:** an exhibition can keep `room` for its first room and add `rooms` as a JSON list of `{ "id", "label", "folder" }` objects. Each folder uses the same `planned.glb`, `installed.glb` and `photoreal.ply` files. The page shows a room switcher and keeps work labels linked to the exhibition's works.
+- The viewer finds the floor and ceiling by the node kind or name. It uses the floor to find the vertical axis. The ceiling disappears only when the camera is above it. The photo-real view of a closed room stays inside.
+- For each room, `firstView.ts` sets the near and far limits from the room size. It compares views from inside the room at the size of the picture on the screen. It checks the fronts of works and tests the lines of sight for obstacles. It selects a view with the most visible works. If there are no works, it looks for a wide view of the floor and two walls.
 - **Glass** (a material with transmission) shows reflections of a plain studio, because the room itself has no lamps to reflect.
 - A print and a projection have their true colours, without light or shadow. Everything else has light.
 - A file of more than 64 MB waits for a click.

@@ -9,6 +9,7 @@ import { ActionButton } from '@/ui/ActionButton'
 import { PageHead, Panel, TextArea, TextField } from '@/ui/kit'
 import { LinkPicker, ReferencePicker, type CiteDraft, type LinkDraft } from '@/ui/Pickers'
 import { PicturePicker, type PictureDraft } from '@/ui/PicturePicker'
+import { RoomPicker } from '@/ui/RoomPicker'
 import { INK } from '@/ui/tones'
 import { NotFound } from './NotFound'
 
@@ -29,6 +30,11 @@ function Editor({ kind, entry }: { kind: Kind; entry?: Entry }) {
   const words = KIND[kind]
   const [title, setTitle] = useState(entry?.title ?? '')
   const [details, setDetails] = useState<Record<string, string>>(entry?.details ?? {})
+  const [rooms, setRooms] = useState(() => {
+    if (entry?.roomList.length) return entry.roomList
+    const folder = details.room
+    return folder ? [{ id: folder, label: folder, folder }] : []
+  })
   const [links, setLinks] = useState<Partial<Record<Kind, LinkDraft[]>>>(() =>
     Object.fromEntries(LINKED[kind].map((other) => [other, entry ? catalogue.linked(entry.id, other).map((one) => ({ to: one.entry.id, number: one.number })) : []])))
   const [cites, setCites] = useState<CiteDraft[]>(() => (entry ? catalogue.cites(entry.id) : []).map((one) => ({ ...one, key: one.id, itemId: one.item?.id, book: one.item, authors: one.authors.join(', ') })))
@@ -43,8 +49,10 @@ function Editor({ kind, entry }: { kind: Kind; entry?: Entry }) {
   const store = async () => {
     setRefusal(null)
     try {
+      const fields = { ...details }
+      if (fields.room) fields.room = rooms[0]?.folder ?? ''
       let at = await save(savedId, {
-        kind, title, details, updatedAt: version,
+        kind, title, details: rooms.length ? { ...fields, rooms } : fields, updatedAt: version,
         links: LINKED[kind].flatMap((other) => links[other] ?? []),
         citations: cites.map(({ id: known, itemId, title: named, authors, year, code, passage, note }) => ({ id: known, itemId, title: named, authors: authors.split(',').map((name) => name.trim()).filter(Boolean), year, code, passage, note })),
         pictures: pictures.filter((picture) => picture.id).map((picture) => ({ id: picture.id!, caption: picture.caption })),
@@ -73,15 +81,14 @@ function Editor({ kind, entry }: { kind: Kind; entry?: Entry }) {
     const value = details[name] ?? ''
     const set = (next: string) => setDetails((now) => ({ ...now, [name]: next }))
     if (form === 'long') return <TextArea key={name} label={label} name={name} rows={7} value={value} onChange={set} />
-    if (form === 'choice' || form === 'room') {
-      const options = form === 'room' ? catalogue.rooms : choices
-      if (!options.length) return null
-      return <GlassSelect key={name} label={label} value={value || 'none'} onValueChange={(next) => set(!next || next === 'none' ? '' : next)} options={[{ value: 'none', label: 'None' }, ...options.map((option) => ({ value: option, label: option }))]} className="w-full" />
+    if (form === 'rooms') return <RoomPicker key={name} rooms={rooms} onChange={setRooms} error={errorOf(name)} />
+    if (form === 'choice') {
+      return <GlassSelect key={name} label={label} value={value || 'none'} onValueChange={(next) => set(!next || next === 'none' ? '' : next)} options={[{ value: 'none', label: 'None' }, ...choices.map((option) => ({ value: option, label: option }))]} className="w-full" />
     }
     return <TextField key={name} label={label} name={name} value={value} onChange={set} error={errorOf(name)} placeholder={form === 'date' ? '2026-04-05' : form === 'web' ? 'https://' : undefined} />
   }
   const fields = catalogue.fields[kind]
-  const short = fields.filter(({ form, name }) => form !== 'long' && !SIZES.has(name))
+  const short = fields.filter(({ form, name }) => !['long', 'room', 'rooms'].includes(form) && !SIZES.has(name))
   const sizes = fields.filter(({ name }) => SIZES.has(name))
 
   return (
@@ -95,7 +102,7 @@ function Editor({ kind, entry }: { kind: Kind; entry?: Entry }) {
             {LINKED[kind].map((other) => <LinkPicker key={other} kind={other} numbered={kind === 'exhibition' && other === 'work'} links={links[other] ?? []} onChange={(next) => setLinks((now) => ({ ...now, [other]: next }))} />)}
             <div className="mb-fields__row">{short.map(input)}</div>
             {sizes.length > 0 && <div className="mb-fields__row fields-sizes">{sizes.map(input)}</div>}
-            {fields.filter(({ form }) => form === 'long').map(input)}
+            {fields.filter(({ form }) => form === 'long' || form === 'rooms').map(input)}
             <ReferencePicker cites={cites} onChange={setCites} />
           </div>
         </div>

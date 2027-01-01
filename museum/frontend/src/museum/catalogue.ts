@@ -2,10 +2,11 @@ import { useSyncExternalStore } from 'react'
 import type { LibraryBook } from '@/library/user-library'
 
 export type Kind = 'work' | 'exhibition' | 'artist' | 'space'
-export type Field = { name: string; label: string; form: 'text' | 'long' | 'number' | 'date' | 'web' | 'choice' | 'room'; choices: string[] }
+export type Field = { name: string; label: string; form: 'text' | 'long' | 'number' | 'date' | 'web' | 'choice' | 'room' | 'rooms'; choices: string[] }
 export type Picture = { id: string; name: string; width: number; height: number; tint: string; caption: string; version: string }
 export type Model = { label: string; name: string; size: number }
-export type RoomEntry = { id: string; label: string; folder: string; models: Model[] }
+export type RoomRow = { id: string; label: string; folder: string; works?: string[] }
+export type RoomEntry = RoomRow & { models: Model[] }
 export type Entry = {
   id: string
   kind: Kind
@@ -16,13 +17,16 @@ export type Entry = {
   pictures: Picture[]
   models: Model[]
   rooms: RoomEntry[]
+  roomList: RoomRow[]
 }
 export type Link = { from: string; to: string; number: string }
 export type Citation = { id: string; record: string; title: string; authors: string[]; year: string; code: string; passage: string; note: string; hidden: boolean; item: LibraryBook | null }
-type State = { fields: Record<Kind, Field[]>; records: Entry[]; links: Link[]; citations: Citation[]; library: string; rooms: string[] }
+type RecordData = Omit<Entry, 'details' | 'roomList'> & { details: Record<string, string | RoomRow[]> }
+type State = { fields: Record<Kind, Field[]>; records: RecordData[]; links: Link[]; citations: Citation[]; library: string; rooms: string[] }
 export type Linked = { entry: Entry; number: string }
 
-export type Catalogue = State & {
+export type Catalogue = Omit<State, 'records'> & {
+  records: Entry[]
   get: (id: string) => Entry | undefined
   of: (kind: Kind) => Entry[]
   linked: (id: string, kind: Kind) => Linked[]
@@ -56,18 +60,34 @@ const grouped = <T,>(list: readonly T[], key: (value: T) => string) => {
 }
 
 function indexed(state: State): Catalogue {
-  const byId = new Map(state.records.map((entry) => [entry.id, entry]))
-  const byKind = grouped(state.records, (entry) => entry.kind)
+  const records = state.records.map((entry): Entry => {
+    const { rooms, ...details } = entry.details
+    return { ...entry, details: details as Record<string, string>, roomList: Array.isArray(rooms) ? rooms : [] }
+  })
+  const byId = new Map(records.map((entry) => [entry.id, entry]))
+  const byKind = grouped(records, (entry) => entry.kind)
   const near = new Map<string, Linked[]>()
   const join = (at: string, to: string, number: string) => near.set(at, [...(near.get(at) ?? []), { entry: byId.get(to)!, number }])
   for (const { from, to, number } of state.links) {
     join(from, to, number)
     join(to, from, number)
   }
+  for (const show of byKind.get('exhibition') ?? []) {
+    const linked = new Set(near.get(show.id)?.map(({ entry }) => entry.id))
+    for (const room of show.roomList) {
+      for (const id of room.works ?? []) {
+        if (linked.has(id) || byId.get(id)?.kind !== 'work') continue
+        join(show.id, id, '')
+        join(id, show.id, '')
+        linked.add(id)
+      }
+    }
+  }
   const cited = grouped(state.citations, (one) => one.record)
   const books = grouped(state.citations.filter((one) => one.item), (one) => one.item!.id)
   return {
     ...state,
+    records,
     get: (id) => byId.get(id),
     of: (kind) => byKind.get(kind) ?? [],
     linked: (id, kind) => (near.get(id) ?? []).filter(({ entry }) => entry.kind === kind),
@@ -114,7 +134,7 @@ async function change(path: string, options: RequestInit): Promise<string> {
 export type Draft = {
   kind: Kind
   title: string
-  details: Record<string, string>
+  details: Record<string, string | RoomRow[]>
   updatedAt?: number
   links?: { to: string; number: string }[]
   citations?: Partial<Citation & { itemId: string }>[]

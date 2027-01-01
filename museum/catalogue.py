@@ -2,9 +2,9 @@ from __future__ import annotations
 
 import contextlib
 import json
-import json
 import re
 import sqlite3
+import stat
 import time
 import uuid
 from collections.abc import Iterator
@@ -82,52 +82,71 @@ def keys(code: str) -> dict[str, str | None]:
 
 
 def models(rooms: Path, room: str) -> list[dict]:
-    if not ROOM.fullmatch(room or ""):
+    if not isinstance(room, str) or not ROOM.fullmatch(room):
         return []
     found = []
     for name, label in MODELS.items():
         with contextlib.suppress(OSError):
-            found.append({"label": label, "name": name, "size": (rooms / room / name).stat().st_size})
+            info = (rooms / room / name).stat()
+            if stat.S_ISREG(info.st_mode):
+                found.append({"label": label, "name": name, "size": info.st_size})
     return found
 
 
-def rooms_in(details: dict) -> list[dict]:
-    raw = details.get("rooms", "")
-    if not raw:
+def rooms_in(details: dict, conn: sqlite3.Connection | None = None) -> list[dict]:
+    raw = details.get("rooms")
+    if raw is None or raw == "":
         return []
     try:
-        entries = json.loads(raw)
-    except (TypeError, ValueError):
-        return []
-    if not isinstance(entries, list):
+        entries = json.loads(raw) if isinstance(raw, str) else raw
+    except (ValueError, RecursionError):
+        entries = None
+    if not isinstance(entries, list) or len(entries) > 5000:
+        if conn is not None:
+            raise Refused(400, "Enter a list of rooms.", "rooms")
         return []
     found = []
-    for one in entries:
-        if not isinstance(one, dict):
-            continue
-        folder = one.get("folder", "")
-        identifier = one.get("id", folder)
-        label = one.get("label", folder)
+    seen = set()
+    works = None
+    for at, item in enumerate(entries, 1):
+        one = item if isinstance(item, dict) else {}
+        folder = one.get("folder")
+        identifier = one.get("id", folder if conn is None else None)
+        label = one.get("label", folder if conn is None else None)
+        problem = ""
         if not isinstance(folder, str) or not ROOM.fullmatch(folder):
+            problem = "Choose a folder in data/rooms."
+        elif not isinstance(identifier, str) or not ROOM.fullmatch(identifier):
+            problem = "Use a room ID with lower-case letters, digits and hyphens."
+        elif identifier in seen:
+            problem = "Use a different ID for each room."
+        elif not isinstance(label, str) or not label.strip() or len(label) > SHORT:
+            problem = f"Enter a name of up to {SHORT} characters."
+        if problem:
+            if conn is not None:
+                raise Refused(400, f"Room {at}. {problem}", "rooms")
             continue
-        if not isinstance(identifier, str) or not ROOM.fullmatch(identifier):
-            continue
-        if not isinstance(label, str) or not label.strip():
-            continue
-        found.append({"id": identifier, "label": label.strip(), "folder": folder})
+        seen.add(identifier)
+        room = {"id": identifier, "label": label.strip(), "folder": folder}
+        if "works" in one:
+            ids = one["works"]
+            if isinstance(ids, list) and len(ids) <= 5000 and all(isinstance(key, str) and key for key in ids):
+                room["works"] = ids
+            if conn is not None:
+                if works is None:
+                    works = {row[0] for row in conn.execute("SELECT id FROM records WHERE kind = 'work' AND deleted_at IS NULL")}
+                if "works" not in room or not works.issuperset(ids):
+                    raise Refused(400, f"Room {at}. Enter a list of work record IDs.", "rooms")
+        found.append(room)
     return found
 
 
-def room_entries(rooms: Path, details: dict) -> list[dict]:
-    found = []
-    for one in rooms_in(details):
-        listed = models(rooms, one["folder"])
-        if listed:
-            found.append({**one, "models": listed})
+def room_entries(available: dict[str, list[dict]], details: dict) -> list[dict]:
+    found = [{**one, "models": available[one["folder"]]} for one in details.get("rooms", []) if one["folder"] in available]
     if found:
         return found
     room = details.get("room", "")
-    listed = models(rooms, room)
+    listed = available.get(room)
     return ([{"id": room, "label": room, "folder": room, "models": listed}] if listed else [])
 
 
@@ -176,10 +195,17 @@ class Catalogue:
         pictures_of: dict[str, list] = {}
         for row in shown:
             pictures_of.setdefault(row["record_id"], []).append({key: row[key] for key in ("id", "name", "width", "height", "tint", "caption")} | {"version": row["sha256"][:10]})
+        available = {}
+        if self.rooms.is_dir():
+            for folder in self.rooms.iterdir():
+                if folder.is_dir() and (files := models(self.rooms, folder.name)):
+                    available[folder.name] = files
         out = []
         for row in records:
             details = json.loads(row["details"])
-            places = room_entries(self.rooms, details)
+            if "rooms" in details:
+                details["rooms"] = rooms_in(details)
+            places = room_entries(available, details)
             out.append({
                 "id": row["id"], "kind": row["kind"], "title": row["title"], "details": details,
                 "createdAt": row["created_at"], "updatedAt": row["updated_at"], "pictures": pictures_of.get(row["id"], []),
@@ -192,7 +218,7 @@ class Catalogue:
             "links": [{"from": row["from_id"], "to": row["to_id"], "number": row["number"]} for row in links if {row["from_id"], row["to_id"]} <= here],
             "citations": [self.citation(one, found.get(one["id"]), one["item_id"] in private) for one in citations if one["record_id"] in here],
             "library": self.library.address(),
-            "rooms": sorted({room["folder"] for record in out for room in record["rooms"]}),
+            "rooms": sorted(available),
         }
 
     @staticmethod
@@ -216,7 +242,12 @@ class Catalogue:
             given = said.get("details") or {}
             if not isinstance(given, dict) or set(given) - {field.name for field in KINDS[kind]}:
                 raise Refused(400, "Unknown field.")
-            details = json.dumps({field.name: value for field in KINDS[kind] if (value := checked(field, given.get(field.name)))}, ensure_ascii=False)
+            clean = {}
+            for field in KINDS[kind]:
+                value = rooms_in(given, conn) if field.form == "rooms" else checked(field, given.get(field.name))
+                if value:
+                    clean[field.name] = value
+            details = json.dumps(clean, ensure_ascii=False)
             at = max(now(), old["updated_at"] + 1 if old else 0)
             if old:
                 conn.execute("UPDATE records SET title = ?, details = ?, updated_at = ? WHERE id = ?", (title, details, at, record_id))
