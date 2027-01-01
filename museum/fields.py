@@ -37,6 +37,7 @@ KINDS: dict[str, tuple[Field, ...]] = {
         Field("curator", "Curator"),
         Field("organiser", "Organiser"),
         Field("room", "3D room", "room"),
+        Field("rooms", "3D rooms", "long"),
         *ABOUT,
     ),
     "artist": (
@@ -53,6 +54,7 @@ KINDS: dict[str, tuple[Field, ...]] = {
         Field("city", "City"),
         Field("country", "Country"),
         Field("room", "3D room", "room"),
+        Field("rooms", "3D rooms", "long"),
         *ABOUT,
     ),
 }

@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, type KeyboardEvent } from 'react'
 import { GlassButton } from '@/components/liquid-glass'
 import { A } from '@/app/router'
-import { modelAt, useCatalogue, type Catalogue, type Entry, type Model } from '@/museum/catalogue'
+import { modelAt, useCatalogue, type Catalogue, type Entry, type Model, type RoomEntry } from '@/museum/catalogue'
 import { addressOf } from '@/museum/words'
 import { GlassStrip } from './GlassStrip'
 import { Meter, Panel } from './kit'
@@ -31,7 +31,10 @@ function recordOf(title: string, entry: Entry, catalogue: Catalogue) {
 
 export function Room({ entry }: { entry: Entry }) {
   const catalogue = useCatalogue()!
-  const { models } = entry
+  const places: RoomEntry[] = entry.rooms.length > 0 ? entry.rooms : [{ id: entry.details.room, label: entry.details.room, folder: entry.details.room, models: entry.models }]
+  const [placeId, setPlaceId] = useState(() => places[0]?.id ?? '')
+  const place = places.find((one) => one.id === placeId) ?? places[0]
+  const models = place?.models ?? []
   const stage = useRef<HTMLDivElement>(null)
   const host = useRef<HTMLDivElement>(null)
   const viewer = useRef<Promise<Viewer> | null>(null)
@@ -46,8 +49,12 @@ export function Room({ entry }: { entry: Entry }) {
   const [isFull, setFull] = useState(false)
   const model = models.find((one) => one.name === name) ?? first(models)
   const isLarge = model.size > MOST_AT_ONCE
-  const address = modelAt(entry, model)
-  const measured = model.name.endsWith('.ply') && models.some((one) => one.name === 'installed.glb') ? modelAt(entry, { ...model, name: 'installed.glb' }) : undefined
+  const address = modelAt(entry, model, place?.folder)
+  const measured = model.name.endsWith('.ply') && models.some((one) => one.name === 'installed.glb') ? modelAt(entry, { ...model, name: 'installed.glb' }, place?.folder) : undefined
+
+  useEffect(() => {
+    setName(first(place?.models ?? []).name)
+  }, [placeId])
 
   useEffect(() => {
     if (isLarge || isWanted) return
@@ -114,7 +121,7 @@ export function Room({ entry }: { entry: Entry }) {
   const label = found ? [found.number, found.entry.title].filter(Boolean).join(' ') : picked
 
   return (
-    <Panel title="3D room" actions={<MoreMenu label="More for the 3D room" entries={models.map((one) => ({ label: `Download ${one.label} (${megabytes(one.size)})`, onSelect: () => location.assign(modelAt(entry, one)) }))} />}>
+      <Panel title="3D room" actions={<MoreMenu label="More for the 3D room" entries={models.map((one) => ({ label: `Download ${one.label} (${megabytes(one.size)})`, onSelect: () => location.assign(modelAt(entry, one, place?.folder)) }))} />}>
       <div ref={stage} className="room" data-full={isFull || undefined} role="group" aria-label={`3D room, ${entry.title}`} tabIndex={0} onKeyDown={onKeyDown}>
         <div ref={host} className="room__view" data-shown={phase === 'ready' ? 'full' : wasShown ? 'faint' : undefined} />
         <div className="room__label" aria-live="polite">
@@ -136,6 +143,11 @@ export function Room({ entry }: { entry: Entry }) {
           <div className="room__middle" role="alert">
             <p>The 3D room did not load</p>
             <GlassButton size="md" material="tinted" className={SOFT} onClick={() => setAttempt((one) => one + 1)}>Try again</GlassButton>
+          </div>
+        )}
+        {places.length > 1 && (
+          <div className="room__rooms">
+            <GlassStrip aria-label="Room" size="md" value={place?.id ?? ''} onValueChange={setPlaceId} options={places.map((one) => ({ value: one.id, label: one.label }))} />
           </div>
         )}
         {models.length > 1 && (
