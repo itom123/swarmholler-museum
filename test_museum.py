@@ -121,6 +121,19 @@ class Records(Place):
         self.assertEqual(self.record(show)["models"], [{"label": "Installed", "name": "installed.glb", "size": 5}])
         self.assertEqual(self.museum.state()["rooms"], ["quiet-quarry"])
 
+    def test_an_exhibition_can_switch_between_several_rooms(self):
+        rooms = []
+        for folder in ("main-gallery", "fire-gallery-1"):
+            room = self.root / "rooms" / folder
+            room.mkdir(parents=True)
+            (room / "installed.glb").write_bytes(b"model")
+            rooms.append({"id": folder, "label": folder.replace("-", " ").title(), "folder": folder})
+        show = self.add("exhibition", "Five Rooms", details={"room": "main-gallery", "rooms": json.dumps(rooms)})
+        record = self.record(show)
+        self.assertEqual([one["folder"] for one in record["rooms"]], ["main-gallery", "fire-gallery-1"])
+        self.assertEqual(record["models"], [{"label": "Installed", "name": "installed.glb", "size": 5}])
+        self.assertEqual(self.museum.state()["rooms"], ["fire-gallery-1", "main-gallery"])
+
     def test_every_field_has_a_form_the_page_knows(self):
         self.assertLessEqual({field.form for fields in KINDS.values() for field in fields}, {"text", "long", "number", "date", "web", "choice", "room"})
 
@@ -279,6 +292,18 @@ class Website(Place):
         self.add("exhibition", "Meridian", details={"room": "quarry"})
         self.assertEqual(self.ask("GET", "/api/v1/rooms/quarry/planned.glb")[1], b"model")
         self.assertEqual(self.ask("GET", "/api/v1/rooms/quarry/room.json")[0], 404)
+
+    def test_several_room_folders_are_served_after_their_exhibition_is_added(self):
+        for folder in ("main-gallery", "fire-gallery-1"):
+            room = self.root / "rooms" / folder
+            room.mkdir(parents=True)
+            (room / "installed.glb").write_bytes(folder.encode())
+        self.add("exhibition", "Five Rooms", details={"room": "main-gallery", "rooms": json.dumps([
+            {"id": "main-gallery", "label": "Main Gallery", "folder": "main-gallery"},
+            {"id": "fire-gallery-1", "label": "Gallery 1", "folder": "fire-gallery-1"},
+        ])})
+        self.assertEqual(self.ask("GET", "/api/v1/rooms/main-gallery/installed.glb")[1], b"main-gallery")
+        self.assertEqual(self.ask("GET", "/api/v1/rooms/fire-gallery-1/installed.glb")[1], b"fire-gallery-1")
 
     def test_only_this_computer_gets_in(self):
         for headers in ({"Host": "museum.example.org"}, {"Host": f"127.0.0.1.example.org:{self.port}"}, {"CF_Connecting_IP": "203.0.113.9"}):

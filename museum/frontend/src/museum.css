@@ -512,6 +512,13 @@
   translate: -50%;
 }
 
+.room__rooms {
+  position: absolute;
+  bottom: 60px;
+  left: 50%;
+  translate: -50%;
+}
+
 .room__middle {
   position: absolute;
   inset: 0;

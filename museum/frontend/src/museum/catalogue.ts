@@ -5,6 +5,7 @@ export type Kind = 'work' | 'exhibition' | 'artist' | 'space'
 export type Field = { name: string; label: string; form: 'text' | 'long' | 'number' | 'date' | 'web' | 'choice' | 'room'; choices: string[] }
 export type Picture = { id: string; name: string; width: number; height: number; tint: string; caption: string; version: string }
 export type Model = { label: string; name: string; size: number }
+export type RoomEntry = { id: string; label: string; folder: string; models: Model[] }
 export type Entry = {
   id: string
   kind: Kind
@@ -14,6 +15,7 @@ export type Entry = {
   updatedAt: number
   pictures: Picture[]
   models: Model[]
+  rooms: RoomEntry[]
 }
 export type Link = { from: string; to: string; number: string }
 export type Citation = { id: string; record: string; title: string; authors: string[]; year: string; code: string; passage: string; note: string; hidden: boolean; item: LibraryBook | null }
@@ -126,7 +128,7 @@ export const addPicture = (id: string, file: File, caption: string) => change(`/
 export const askLibrary = (q: string) => ask<{ items: LibraryBook[] }>(`/library?${new URLSearchParams({ q })}`).then(({ items }) => items)
 
 export const pictureAt = (picture: Picture, width?: number) => `${API}/pictures/${picture.id}${width ? `/${width}` : ''}?v=${picture.version}`
-export const modelAt = (entry: Entry, model: Model) => `${API}/rooms/${entry.details.room}/${model.name}`
+export const modelAt = (entry: Entry, model: Model, folder = entry.details.room) => `${API}/rooms/${folder}/${model.name}`
 
 export const entryNow = (id: string) => catalogue?.get(id)
 export const useCatalogue = () => useSyncExternalStore(subscribe, () => catalogue)

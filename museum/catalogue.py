@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import contextlib
 import json
+import json
 import re
 import sqlite3
 import time
@@ -90,6 +91,46 @@ def models(rooms: Path, room: str) -> list[dict]:
     return found
 
 
+def rooms_in(details: dict) -> list[dict]:
+    raw = details.get("rooms", "")
+    if not raw:
+        return []
+    try:
+        entries = json.loads(raw)
+    except (TypeError, ValueError):
+        return []
+    if not isinstance(entries, list):
+        return []
+    found = []
+    for one in entries:
+        if not isinstance(one, dict):
+            continue
+        folder = one.get("folder", "")
+        identifier = one.get("id", folder)
+        label = one.get("label", folder)
+        if not isinstance(folder, str) or not ROOM.fullmatch(folder):
+            continue
+        if not isinstance(identifier, str) or not ROOM.fullmatch(identifier):
+            continue
+        if not isinstance(label, str) or not label.strip():
+            continue
+        found.append({"id": identifier, "label": label.strip(), "folder": folder})
+    return found
+
+
+def room_entries(rooms: Path, details: dict) -> list[dict]:
+    found = []
+    for one in rooms_in(details):
+        listed = models(rooms, one["folder"])
+        if listed:
+            found.append({**one, "models": listed})
+    if found:
+        return found
+    room = details.get("room", "")
+    listed = models(rooms, room)
+    return ([{"id": room, "label": room, "folder": room, "models": listed}] if listed else [])
+
+
 class Catalogue:
     def __init__(self, data: Path, library: Library, rooms: Path) -> None:
         self.data = data
@@ -138,10 +179,12 @@ class Catalogue:
         out = []
         for row in records:
             details = json.loads(row["details"])
+            places = room_entries(self.rooms, details)
             out.append({
                 "id": row["id"], "kind": row["kind"], "title": row["title"], "details": details,
                 "createdAt": row["created_at"], "updatedAt": row["updated_at"], "pictures": pictures_of.get(row["id"], []),
-                "models": models(self.rooms, details.get("room", "")),
+                "models": places[0]["models"] if places else [],
+                "rooms": places,
             })
         return {
             "fields": {kind: [field._asdict() for field in fields] for kind, fields in KINDS.items()},
@@ -149,7 +192,7 @@ class Catalogue:
             "links": [{"from": row["from_id"], "to": row["to_id"], "number": row["number"]} for row in links if {row["from_id"], row["to_id"]} <= here],
             "citations": [self.citation(one, found.get(one["id"]), one["item_id"] in private) for one in citations if one["record_id"] in here],
             "library": self.library.address(),
-            "rooms": sorted(path.name for path in self.rooms.glob("*") if models(self.rooms, path.name)),
+            "rooms": sorted({room["folder"] for record in out for room in record["rooms"]}),
         }
 
     @staticmethod
@@ -259,4 +302,9 @@ class Catalogue:
 
     def shows_room(self, room: str) -> bool:
         with self.open() as conn:
-            return bool(conn.execute("SELECT 1 FROM records WHERE deleted_at IS NULL AND json_extract(details, '$.room') = ?", (room,)).fetchone())
+            rows = conn.execute("SELECT details FROM records WHERE deleted_at IS NULL").fetchall()
+        for row in rows:
+            details = json.loads(row["details"])
+            if room == details.get("room") or room in {place["folder"] for place in rooms_in(details)}:
+                return True
+        return False
