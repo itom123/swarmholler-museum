@@ -1,17 +1,18 @@
-import { Fragment, useState, type ReactNode } from 'react'
+import { Fragment, useId, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import { GlassButton } from '@/components/liquid-glass'
-import { A, navigate } from '@/app/router'
+import { A, navigate, useRoute } from '@/app/router'
 import { toast } from '@/app/toast'
 import { pad } from '@/library/copy'
 import { pictureAt, remove, restore, useCatalogue, type Catalogue, type Citation, type Entry, type Kind, type Linked } from '@/museum/catalogue'
 import { addressOf, KIND, life, sizeOf, span, when } from '@/museum/words'
+import { roomName, roomOf, visitOf, workGroups, type Visit } from '@/museum/rooms'
 import { Art } from '@/ui/Art'
 import { BookRow } from '@/ui/BookRow'
 import { ConfirmDialog } from '@/ui/ConfirmDialog'
 import { ExternalIcon } from '@/ui/icons'
 import { Facts, PageHead, Panel } from '@/ui/kit'
 import { MoreMenu } from '@/ui/MoreMenu'
-import { EditIcon } from '@/ui/museum-icons'
+import { EditIcon, WholeRoomIcon } from '@/ui/museum-icons'
 import { Room } from '@/ui/Room'
 import { Shelf, unnumbered } from '@/ui/Shelf'
 import { NotFound } from './NotFound'
@@ -38,14 +39,14 @@ function factsOf(entry: Entry, catalogue: Catalogue): [string, ReactNode][] {
     artist: [['Life', life(details)]] as [string, ReactNode][],
     space: [['Address', [details.address, details.city, details.country].filter(Boolean).join(', ')]] as [string, ReactNode][],
   }[entry.kind]
-  const plain = catalogue.fields[entry.kind].filter(({ name }) => !ELSEWHERE.has(name)).map(({ name, label }): [string, ReactNode] => [label, details[name]])
+  const plain = catalogue.fields[entry.kind].filter(({ name, form }) => form !== 'rooms' && !ELSEWHERE.has(name)).map(({ name, label }): [string, ReactNode] => [label, details[name]])
   const after = entry.kind === 'work' ? plain.findIndex(([label]) => label === 'Duration') : 1
   const web = details.web && <a className="quiet-link" href={details.web} target="_blank" rel="noopener noreferrer">{new URL(details.web).hostname.replace(/^www\./, '')}<ExternalIcon /></a>
   const rows: [string, ReactNode][] = [...plain.slice(0, after), ...special, ...plain.slice(after), ['Website', web]]
   return rows.filter(([, value]) => value)
 }
 
-function Hero({ entry, rows }: { entry: Entry; rows: [string, ReactNode][] }) {
+function Hero({ entry, rows, roomLink }: { entry: Entry; rows: [string, ReactNode][]; roomLink?: string }) {
   const [chosen, choose] = useState<string | null>(null)
   const picture = entry.pictures.find(({ id }) => id === chosen) ?? entry.pictures[0]
   const isBlank = !picture && entry.kind !== 'work'
@@ -68,8 +69,64 @@ function Hero({ entry, rows }: { entry: Entry; rows: [string, ReactNode][] }) {
             )}
           </div>
         )}
-        {rows.length > 0 && <div className="mb-hero__facts"><Facts rows={rows} /></div>}
+        {(rows.length > 0 || roomLink) && (
+          <div className="mb-hero__facts">
+            {rows.length > 0 && <Facts rows={rows} />}
+            {roomLink && <div className="mb-hero__acts"><GlassButton asChild size="md" icon={<WholeRoomIcon />} iconPosition="start"><A to={roomLink}>See it in the room</A></GlassButton></div>}
+          </div>
+        )}
       </div>
+    </Panel>
+  )
+}
+
+function About({ text }: { text: string }) {
+  const id = useId()
+  const body = useRef<HTMLParagraphElement>(null)
+  const [expanded, expand] = useState(false)
+  const [long, setLong] = useState(false)
+  useLayoutEffect(() => {
+    const node = body.current!
+    const measure = () => {
+      const style = getComputedStyle(node)
+      const limit = parseFloat(style.lineHeight) * Number(style.getPropertyValue('--lines'))
+      setLong(node.scrollHeight > limit + 1 || node.scrollWidth > node.clientWidth + 1)
+    }
+    const observer = new ResizeObserver(measure)
+    observer.observe(node)
+    measure()
+    return () => observer.disconnect()
+  }, [text, expanded])
+  const toggle = () => {
+    if (expanded && body.current!.getBoundingClientRect().top < 0) body.current!.scrollIntoView({ block: 'start' })
+    expand(!expanded)
+  }
+  return (
+    <Panel title="About">
+      <div className="mb-about exhibition-text">
+        <p ref={body} id={id} data-open={expanded} data-fade={long && !expanded || undefined}>{text}</p>
+        {long && <GlassButton size="md" aria-expanded={expanded} aria-controls={id} onClick={toggle}>{expanded ? 'Show less' : 'Show all'}</GlassButton>}
+      </div>
+    </Panel>
+  )
+}
+
+function Works({ entry, works, visit }: { entry: Entry; works: Linked[]; visit: (next: Visit) => void }) {
+  const { groups, rest } = workGroups(entry.roomList, works)
+  return (
+    <Panel title="Works" className="works-panel">
+      {groups.map(({ room, items }) => (
+        <section className="works-room" key={room.id} data-small={items.length < 3 || undefined}>
+          <div className="works-room__head">
+            <h3 title={room.label}>{roomName(room)}</h3>
+            {entry.rooms.some(({ id }) => id === room.id) && (
+              <GlassButton size="sm" aria-label={`Show in 3D, ${room.label}`} onClick={() => visit({ room: room.id, work: items[0]?.entry.id, scroll: true })}>Show in 3D</GlassButton>
+            )}
+          </div>
+          <Shelf items={items} whole besides={entry.id} />
+        </section>
+      ))}
+      {rest.length > 0 && <Shelf items={rest} whole besides={entry.id} />}
     </Panel>
   )
 }
@@ -93,11 +150,14 @@ export function RecordPage({ kind, id }: { kind: Kind; id: string }) {
   const catalogue = useCatalogue()!
   const [asks, setAsks] = useState(false)
   const entry = catalogue.get(id)
+  const { query } = useRoute()
+  const [visit, setVisit] = useState(() => visitOf(entry?.rooms ?? [], query))
   if (!entry || entry.kind !== kind) return <NotFound />
   const linked = (other: Kind) => (other === kind ? [] : catalogue.linked(id, other))
   const [works, artists, exhibitions] = [linked('work'), linked('artist'), linked('exhibition')]
   const shown = unique(kind === 'artist' ? [...exhibitions, ...works.flatMap((work) => catalogue.linked(work.entry.id, 'exhibition'))] : exhibitions)
   const cites = catalogue.cites(id)
+  const place = kind === 'work' && roomOf(id, exhibitions)
   const erase = async () => {
     try { await remove(id) } catch (error) {
       toast.error((error as Error).message)
@@ -118,10 +178,10 @@ export function RecordPage({ kind, id }: { kind: Kind; id: string }) {
           </div>
         )}
       />
-      <Hero entry={entry} rows={factsOf(entry, catalogue)} />
-      {entry.models.length > 0 && <Room key={id} entry={entry} />}
-      {entry.details.text && <Panel title="About"><div className="mb-about"><p>{entry.details.text}</p></div></Panel>}
-      {works.length > 0 && <Panel title="Works"><Shelf items={works} whole besides={id} /></Panel>}
+      <Hero entry={entry} rows={factsOf(entry, catalogue)} roomLink={place ? `${addressOf(place.entry)}?${place.query}` : undefined} />
+      {entry.rooms.length > 0 && <Room entry={entry} visit={visit} onVisit={setVisit} />}
+      {entry.details.text && <About text={entry.details.text} />}
+      {works.length > 0 && <Works entry={entry} works={works} visit={setVisit} />}
       {shown.length > 0 && <Panel title="Exhibitions"><Shelf items={shown} whole besides={id} /></Panel>}
       {cites.length > 0 && <Panel title="References"><Citations list={cites} /></Panel>}
       {asks && <ConfirmDialog title={`Delete ${entry.title}?`} confirm="Delete" onConfirm={erase} onClose={() => setAsks(false)} />}

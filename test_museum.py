@@ -119,7 +119,64 @@ class Records(Place):
             (room / name).write_bytes(b"12345")
         show = self.add("exhibition", "Meridian", details={"room": "quiet-quarry"})
         self.assertEqual(self.record(show)["models"], [{"label": "Installed", "name": "installed.glb", "size": 5}])
+        self.assertEqual(self.record(show)["rooms"][0]["id"], "quiet-quarry")
+        self.assertNotIn("rooms", self.record(show)["details"])
         self.assertEqual(self.museum.state()["rooms"], ["quiet-quarry"])
+
+    def test_the_editor_can_choose_a_model_before_a_record_uses_it(self):
+        for folder, name in (("a", "planned.glb"), ("b", "photoreal.ply"), ("c", "room.json"), ("bad name", "installed.glb")):
+            room = self.root / "rooms" / folder
+            room.mkdir(parents=True)
+            (room / name).write_bytes(b"data")
+        (self.root / "rooms" / "c" / "installed.glb").mkdir()
+        self.assertEqual(self.museum.state()["rooms"], ["a", "b"])
+        self.assertFalse(self.museum.shows_room("a"))
+
+    def test_rooms_are_a_list_and_each_room_keeps_its_work_order(self):
+        works = [self.add("work", title) for title in ("Dawn", "Noon", "Dusk")]
+        rooms = [{"id": "first", "label": "East", "folder": "east", "works": works[::-1]}, {"id": "next", "label": "West", "folder": "west"}]
+        for one in rooms:
+            folder = self.root / "rooms" / one["folder"]
+            folder.mkdir(parents=True)
+            (folder / "installed.glb").write_bytes(b"model")
+        show = self.add("exhibition", "Sun", details={"rooms": rooms})
+        record = self.record(show)
+        self.assertEqual(record["rooms"][0]["works"], works[::-1])
+        self.assertNotIn("works", record["rooms"][1])
+        rooms.reverse()
+        rooms[1]["label"] = "Sunrise"
+        self.museum.save(show, {**record, "details": {"rooms": rooms}})
+        with self.museum.open() as conn:
+            stored = conn.execute("SELECT details FROM records WHERE id = ?", (show,)).fetchone()[0]
+        self.assertEqual(json.loads(stored)["rooms"], rooms)
+        self.assertEqual(self.record(show)["rooms"][1]["works"], works[::-1])
+
+    def test_old_room_text_does_not_break_the_catalogue(self):
+        room = self.root / "rooms" / "hall"
+        room.mkdir(parents=True)
+        (room / "installed.glb").write_bytes(b"model")
+        show = self.add("exhibition", "Stones")
+        for old, expected in (("not a list", []), (json.dumps([None, {"folder": "hall"}]), [{"id": "hall", "label": "hall", "folder": "hall"}])):
+            with self.museum.open() as conn:
+                conn.execute("UPDATE records SET details = ? WHERE id = ?", (json.dumps({"room": "hall", "rooms": old}), show))
+            record = self.record(show)
+            self.assertEqual(record["details"]["rooms"], expected)
+            self.assertEqual(record["rooms"][0]["folder"], "hall")
+
+    def test_bad_room_data_is_refused_before_it_replaces_the_record(self):
+        show = self.add("exhibition", "Tides")
+        record = self.record(show)
+        artist = self.add("artist", "A")
+        work = self.add("work", "W")
+        room = {"id": "south", "label": "South", "folder": "hall"}
+        for bad in ("[", "{}", 42, [None], [{}], [room, room], [{**room, "id": "!"}], [{**room, "id": 3}],
+                    [{**room, "folder": "../east"}], [{**room, "folder": None}], [{**room, "label": " "}],
+                    *[[{**room, "works": value}] for value in (work, [artist], [show], [work, "missing"], [None], [{}], None)]):
+            with self.subTest(bad=bad):
+                refused = self.refused(self.museum.save, show, {**record, "details": {"rooms": bad}})
+                self.assertEqual((refused.status, refused.field), (400, "rooms"))
+                self.assertIn("room", refused.message.lower())
+        self.assertEqual(self.record(show), record)
 
     def test_an_exhibition_can_switch_between_several_rooms(self):
         rooms = []
@@ -135,7 +192,13 @@ class Records(Place):
         self.assertEqual(self.museum.state()["rooms"], ["fire-gallery-1", "main-gallery"])
 
     def test_every_field_has_a_form_the_page_knows(self):
-        self.assertLessEqual({field.form for fields in KINDS.values() for field in fields}, {"text", "long", "number", "date", "web", "choice", "room"})
+        self.assertLessEqual({field.form for fields in KINDS.values() for field in fields}, {"text", "long", "number", "date", "web", "choice", "room", "rooms"})
+
+    def test_room_lists_are_not_text_facts(self):
+        fields = self.museum.state()["fields"]
+        for kind in ("space", "exhibition"):
+            forms = {field["name"]: field["form"] for field in fields[kind]}
+            self.assertEqual((forms["room"], forms["rooms"]), ("room", "rooms"))
 
 
 class References(Place):

@@ -1,42 +1,34 @@
 import {
-  Box2, Box3, DirectionalLight, FrontSide, HemisphereLight, MeshBasicMaterial, PerspectiveCamera, PMREMGenerator, Raycaster, Scene, Vector2, Vector3, WebGLRenderer,
+  Box3, DirectionalLight, FrontSide, HemisphereLight, MeshBasicMaterial, PerspectiveCamera, PMREMGenerator, Quaternion, Raycaster, Scene, Vector2, Vector3, WebGLRenderer,
   type Material, type Mesh, type MeshPhysicalMaterial, type MeshStandardMaterial, type Object3D, type Texture,
 } from 'three'
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js'
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js'
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js'
+import { cameraRange, firstView, kindOf, shapeOf, upOf, type Shape, type View } from './firstView'
 import { frontOf } from './shape'
 import type { Sorter } from './splats'
 
 export type Watch = { onPick: (title: string | null) => void; onMove: (isWhole: boolean) => void }
-export type Version = { address: string; touch?: string }
+export type Version = { place: string; address: string; touch?: string }
 export type Room = {
   show: (version: Version, onProgress: (share: number) => void) => Promise<void>
   whole: () => void
-  look: (title: string) => void
+  look: (title: string) => boolean
   step: (by: number) => void
   setFull: (isFull: boolean) => void
   close: () => void
 }
 
-type Loaded = { object: Object3D; works: Map<string, Object3D>; ceiling: Object3D[]; inside: Box3 | null }
-type View = { from: Vector3; to: Vector3 }
+type Loaded = { object: Object3D; works: Map<string, Object3D>; ceiling: Object3D[]; shape: Shape }
 
 const FLIGHT_MS = 700
 const CLICK_PX = 6
-const FILL = 0.76
-const TURN = 0.42
-const LEVEL = 0.06
-const ABOVE = 0.7
 const FLAT = 0.75
 const TRUE_COLOURS = new Set(['work', 'projection'])
 const SAME_PLACE = 0.01
 const SORT_MS = 5000
 const LOOK_AGAIN_MS = 30
-const EYE = 1.6
-const OFF_THE_WALL = 0.3
-const ENDS = [0.14, 0.86]
-const SIDES = [0.2, 0.8]
 
 const isMesh = (one: Object3D): one is Mesh => (one as Mesh).isMesh
 const eased = (part: number) => (part < 0.5 ? 4 * part ** 3 : 1 - (2 - 2 * part) ** 3 / 2)
@@ -64,9 +56,6 @@ async function fetched(address: string, onProgress: (share: number) => void): Pr
   return whole.buffer
 }
 
-const cornersOf = ({ min, max }: Box3) =>
-  [min.x, max.x].flatMap((x) => [min.y, max.y].flatMap((y) => [min.z, max.z].map((z) => new Vector3(x, y, z))))
-
 function inTrueColours(work: Object3D) {
   work.traverse((one) => {
     if (!isMesh(one)) return
@@ -83,15 +72,6 @@ function inTrueColours(work: Object3D) {
 
 function fromTheFront(object: Object3D) {
   object.traverse((one) => { if (isMesh(one)) for (const material of [one.material].flat()) material.side = FrontSide })
-}
-
-function insideOf(floor: Object3D | undefined, ceiling: Object3D[]): Box3 | null {
-  if (!floor || !ceiling.length) return null
-  const box = new Box3().setFromObject(floor)
-  const under = Math.min(...ceiling.map((one) => new Box3().setFromObject(one).min.y))
-  box.min.add(new Vector3(OFF_THE_WALL, OFF_THE_WALL, OFF_THE_WALL))
-  box.max.sub(new Vector3(OFF_THE_WALL, 0, OFF_THE_WALL)).setY(under - OFF_THE_WALL)
-  return box.isEmpty() ? null : box
 }
 
 function isDrawn(object: Object3D | null): boolean {
@@ -113,7 +93,7 @@ export function open(host: HTMLElement, watch: Watch): Room {
   const renderer = new WebGLRenderer({ antialias: true, alpha: true, powerPreference: 'low-power' })
   const canvas = renderer.domElement
   const scene = new Scene()
-  const camera = new PerspectiveCamera(42, 1, 0.02, 400)
+  const camera = new PerspectiveCamera(50, host.clientHeight ? host.clientWidth / host.clientHeight : 1)
   const controls = new OrbitControls(camera, canvas)
   const light = new DirectionalLight(0xffffff, 0.9)
   const ray = new Raycaster()
@@ -122,7 +102,7 @@ export function open(host: HTMLElement, watch: Watch): Room {
   const listening = new AbortController()
   const { signal } = listening
   let reflections: Texture | null = null
-  let shown: { address: string; object: Object3D; touch: Loaded | null } | null = null
+  let shown: { place: string; address: string; touch: Loaded } | null = null
   let start: View | null = null
   let flight: { began: number; a: View; b: View } | null = null
   let frame = 0
@@ -141,7 +121,7 @@ export function open(host: HTMLElement, watch: Watch): Room {
 
   light.position.set(-0.5, 1.2, 0.9)
   scene.add(new HemisphereLight(0xffffff, 0xd8d6d2, 2.7), light)
-  Object.assign(controls, { enabled: false, enableDamping: true, dampingFactor: 0.12, zoomToCursor: true, minDistance: 0.15, maxPolarAngle: Math.PI * 0.56, rotateSpeed: 0.7 })
+  Object.assign(controls, { enabled: false, enableDamping: true, dampingFactor: 0.12, zoomToCursor: true, maxPolarAngle: Math.PI * 0.92, rotateSpeed: 0.7 })
   canvas.tabIndex = -1
   canvas.style.touchAction = 'pan-y'
   host.append(canvas)
@@ -158,18 +138,25 @@ export function open(host: HTMLElement, watch: Watch): Room {
     const work = shown?.touch?.works.get(title)
     if (!work) return false
     const at = new Box3().setFromObject(work).getCenter(new Vector3()).project(camera)
-    return Math.abs(at.x) < 1 && Math.abs(at.y) < 1 && at.z < 1
+    return Math.abs(at.x) < 1 && Math.abs(at.y) < 1 && Math.abs(at.z) < 1
+  }
+
+  function interior(room: Loaded) {
+    const { bounds } = room.shape
+    const margin = bounds.getSize(new Vector3()).multiplyScalar(0.06).min(new Vector3(0.3, 0.3, 0.3))
+    return bounds.clone().expandByVector(margin.negate())
   }
 
   function stayInside() {
-    const inside = shown?.touch?.inside
-    if (!shown || !inside) return
-    if (isSplat(shown.address)) {
+    if (!shown) return
+    const { address, touch } = shown
+    if (isSplat(address) && touch.ceiling.length) {
+      const inside = interior(touch)
       camera.position.clamp(inside.min, inside.max)
       camera.lookAt(controls.target)
     }
-    const isBelow = camera.position.y <= inside.max.y
-    for (const one of shown.touch!.ceiling) one.visible = isBelow
+    const below = camera.position.y <= touch.shape.bounds.max.y
+    for (const one of touch.ceiling) one.visible = below
   }
 
   function draw(now: number) {
@@ -211,93 +198,27 @@ export function open(host: HTMLElement, watch: Watch): Room {
     return front
   }
 
-  function fitted(points: Vector3[], way: Vector3): View {
-    const box = new Box3().setFromPoints(points)
-    const to = box.getCenter(new Vector3())
-    const eye = new PerspectiveCamera(camera.fov, camera.aspect)
-    const across = new Vector3()
-    const upward = new Vector3()
-    let far = 1
-    const look = (distance: number) => {
-      eye.position.copy(to).addScaledVector(way, distance)
-      eye.lookAt(to)
-      eye.updateMatrixWorld()
-      const seen = points.map((point) => point.clone().applyMatrix4(eye.matrixWorldInverse))
-      if (seen.some(({ z }) => z >= 0)) return null
-      const high = Math.tan((eye.fov * Math.PI) / 360)
-      return new Box2().setFromPoints(seen.map(({ x, y, z }) => new Vector2(x / -z / high / eye.aspect, y / -z / high)))
-    }
-    const fits = (distance: number) => {
-      const seen = look(distance)
-      return Boolean(seen && Math.max(-seen.min.x, seen.max.x, -seen.min.y, seen.max.y) < FILL)
-    }
-    for (let turn = 0; turn < 4; turn++) {
-      let near = 0
-      far = Math.max(1, box.getSize(new Vector3()).length())
-      while (!fits(far)) far *= 2
-      for (let n = 0; n < 20; n++) {
-        const middle = (near + far) / 2
-        if (fits(middle)) far = middle
-        else near = middle
-      }
-      const off = look(far)!.getCenter(new Vector2()).multiplyScalar(far * Math.tan((eye.fov * Math.PI) / 360))
-      eye.matrixWorld.extractBasis(across, upward, new Vector3())
-      to.addScaledVector(across, off.x * eye.aspect).addScaledVector(upward, off.y)
-    }
-    return { from: to.clone().addScaledVector(way, far), to }
-  }
-
-  function insideView(inside: Box3, works: Map<string, Object3D>): View {
-    const size = inside.getSize(new Vector3())
-    const isLong = size.x >= size.z
-    const to = inside.getCenter(new Vector3()).setY(Math.min(inside.min.y + EYE, inside.max.y) - OFF_THE_WALL)
-    const eye = new PerspectiveCamera(camera.fov, camera.aspect)
-    const middles = [...works.values()].map((work) => new Box3().setFromObject(work).getCenter(new Vector3()))
-    const seenFrom = (from: Vector3) => {
-      eye.position.copy(from)
-      eye.lookAt(to)
-      eye.updateMatrixWorld()
-      return middles.filter((middle) => {
-        const at = middle.clone().project(eye)
-        return Math.abs(at.x) < 1 && Math.abs(at.y) < 1 && at.z < 1
-      }).length
-    }
-    const places = ENDS.flatMap((end) => SIDES.map((side) => {
-      const [x, z] = isLong ? [end, side] : [side, end]
-      return new Vector3(inside.min.x + size.x * x, Math.min(inside.min.y + EYE, inside.max.y), inside.min.z + size.z * z)
-    }))
-    return { from: places.reduce((most, one) => (seenFrom(one) > seenFrom(most) ? one : most)), to }
-  }
-
-  const startOf = (one: Loaded, address: string) => (one.inside && isSplat(address) ? insideView(one.inside, one.works) : wholeView(one))
-
-  function wholeView({ object, works, inside }: Loaded): View {
-    const all = new Box3().setFromObject(object)
-    if (inside) all.max.y = Math.min(all.max.y, inside.max.y)
-    const room = all.getCenter(new Vector3())
-    const points: Vector3[] = []
-    const sides = new Map<string, { normal: Vector3; area: number }>()
-    for (const work of works.values()) {
-      const own = new Box3().setFromObject(work)
-      const { normal } = facing(work, room)
-      points.push(...cornersOf(own))
-      if (Math.abs(normal.y) > 0.7) continue
-      const key = `${Math.round(normal.x)},${Math.round(normal.z)}`
-      const side = sides.get(key) ?? { normal, area: 0 }
-      side.area += own.getSize(new Vector3()).length()
-      sides.set(key, side)
-    }
-    const main = [...sides.values()].reduce((most, one) => (one.area > most.area ? one : most), { normal: new Vector3(0, 0, 1), area: 0 }).normal.clone().setY(0).normalize()
-    const isAround = [...sides.values()].some(({ normal }) => normal.dot(main) < -0.7)
-    if (isAround || !points.length) points.splice(0, points.length, ...cornersOf(all))
-    const inward = room.clone().sub(new Box3().setFromPoints(points).getCenter(new Vector3())).setY(0)
-    const turn = main.clone().cross(new Vector3(0, 1, 0)).dot(inward) < 0 ? TURN : -TURN
-    const way = main.applyAxisAngle(new Vector3(0, 1, 0), turn).setY(isAround ? ABOVE : LEVEL).normalize()
-    return fitted(points, way)
+  function frameRoom(room: Loaded, reset: boolean) {
+    const { bounds } = room.shape
+    Object.assign(camera, cameraRange(bounds, camera.aspect))
+    camera.updateProjectionMatrix()
+    controls.minDistance = camera.near * 5
+    controls.maxDistance = camera.far / 4
+    start = firstView(room.shape, camera.aspect)
+    if (!reset) return
+    isByHand = false
+    flight = null
+    controls.enableDamping = false
+    controls.update()
+    controls.enableDamping = true
+    camera.position.copy(start.from)
+    controls.target.copy(start.to)
+    controls.update()
   }
 
   function workView(work: Object3D): View {
-    const { centre, normal } = facing(work, start?.to ?? camera.position)
+    const room = shown!.touch
+    const { centre, normal } = facing(work, room.shape.bounds.getCenter(new Vector3()))
     const size = new Box3().setFromObject(work).getSize(new Vector3())
     if (Math.abs(normal.y) > 0.7) {
       const side = camera.position.clone().sub(centre).setY(0).normalize()
@@ -305,7 +226,9 @@ export function open(host: HTMLElement, watch: Watch): Room {
     }
     const wide = Math.hypot(size.x * (1 - Math.abs(normal.x)), size.z * (1 - Math.abs(normal.z)))
     const far = Math.max(0.35, distanceFor(wide, Math.max(size.y, 0.05)) * 1.35)
-    return { from: centre.clone().addScaledVector(normal, far), to: centre }
+    const from = centre.clone().addScaledVector(normal, far)
+    if (room.ceiling.length) interior(room).clampPoint(from, from)
+    return { from, to: centre }
   }
 
   function reflecting(glass: MeshPhysicalMaterial) {
@@ -328,25 +251,34 @@ export function open(host: HTMLElement, watch: Watch): Room {
           scene.add(sorter)
           return parts
         })
-        return { object: await (await sorting).splats(file), works: new Map<string, Object3D>(), ceiling: [], inside: null }
+        const object = await (await sorting).splats(file)
+        const shape = { bounds: object.getBoundingBox(true), works: [], surfaces: [], walls: [] }
+        if (shape.bounds.isEmpty()) throw new Error('Empty room')
+        return { object, works: new Map<string, Object3D>(), ceiling: [], shape }
       }
       const { scene: object } = await new GLTFLoader().parseAsync(file, '')
       object.updateMatrixWorld(true)
+      const up = upOf(object)
+      if (up.y !== 1) {
+        object.applyQuaternion(new Quaternion().setFromUnitVectors(up, new Vector3(0, 1, 0)))
+        object.updateMatrixWorld(true)
+      }
       const works = new Map<string, Object3D>()
       const ceiling: Object3D[] = []
-      let floor: Object3D | undefined
       object.traverse((one) => {
-        const { title, kind } = one.userData as { title?: string; kind?: string }
+        const { title } = one.userData as { title?: string }
+        const kind = kindOf(one)
         if (title && !works.has(title)) works.set(title, one)
         if (isMesh(one)) for (const material of [one.material].flat()) if ((material as MeshPhysicalMaterial).transmission > 0) reflecting(material as MeshPhysicalMaterial)
         if (!kind) return
         if (kind === 'ceiling') ceiling.push(one)
-        if (kind === 'floor') floor ??= one
         const { share, isOneSided } = frontOf(one)
         if (isOneSided) fromTheFront(one)
         if (TRUE_COLOURS.has(kind) && share > FLAT) inTrueColours(one)
       })
-      return { object, works, ceiling, inside: insideOf(floor, ceiling) }
+      const shape = shapeOf(object)
+      if (shape.bounds.isEmpty() || !shape.surfaces.length) throw new Error('Empty room')
+      return { object, works, ceiling, shape }
     })()
     loaded.set(address, coming)
     coming.catch(() => loaded.delete(address))
@@ -365,21 +297,21 @@ export function open(host: HTMLElement, watch: Watch): Room {
     })
   }
 
-  async function show({ address, touch }: Version, onProgress: (share: number) => void) {
+  async function show({ place, address, touch }: Version, onProgress: (share: number) => void) {
     const turn = ++asked
     const [next, other] = await Promise.all([model(address, onProgress), touch ? model(touch, () => {}).catch(() => null) : null])
     if (isClosed || turn !== asked) return
-    const held = other ?? (next.works.size ? next : null)
-    const before = start
-    if (!before || held?.inside) {
-      start = startOf(held ?? next, address)
-      controls.maxDistance = start.from.distanceTo(start.to) * 2.5
-      if (!before || (isWhole && before.from.distanceTo(start.from) > SAME_PLACE)) {
-        flight = null
-        camera.position.copy(start.from)
-        controls.target.copy(start.to)
-      }
+    const held = other ?? next
+    if (other) {
+      next.object.quaternion.copy(other.object.quaternion)
+      next.object.updateMatrixWorld(true)
     }
+    if (shown?.place !== place) {
+      picked = null
+      watch.onPick(null)
+      moved(true)
+    }
+    frameRoom(held, isWhole)
     scene.add(next.object)
     placed.add(next.object)
     if (isSplat(address)) await sorted()
@@ -387,9 +319,9 @@ export function open(host: HTMLElement, watch: Watch): Room {
     for (const other of placed) if (other !== next.object) scene.remove(other)
     placed.clear()
     placed.add(next.object)
-    shown = { address, object: next.object, touch: held }
+    shown = { place, address, touch: held }
     controls.enabled = true
-    request()
+    draw(performance.now())
   }
 
   function under(event: PointerEvent): string | null {
@@ -403,16 +335,18 @@ export function open(host: HTMLElement, watch: Watch): Room {
 
   function look(title: string) {
     const work = shown?.touch?.works.get(title)
-    if (!work) return
+    if (!work) return false
     picked = title
     fly(workView(work))
     moved(false)
     watch.onPick(title)
+    return true
   }
 
   function whole() {
     if (!start) return
     picked = null
+    watch.onPick(null)
     fly(start)
     moved(true)
   }
@@ -431,11 +365,7 @@ export function open(host: HTMLElement, watch: Watch): Room {
     renderer.setSize(width, height)
     camera.aspect = width / height
     camera.updateProjectionMatrix()
-    if (isWhole && shown?.touch && !flight) {
-      start = startOf(shown.touch, shown.address)
-      camera.position.copy(start.from)
-      controls.target.copy(start.to)
-    }
+    if (shown) frameRoom(shown.touch, isWhole)
     draw(performance.now())
   })
   size.observe(host)
