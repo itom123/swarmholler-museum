@@ -145,14 +145,24 @@ export function Room({ entry }: { entry: Entry }) {
             <GlassButton size="md" material="tinted" className={SOFT} onClick={() => setAttempt((one) => one + 1)}>Try again</GlassButton>
           </div>
         )}
-        {places.length > 1 && (
-          <div className="room__rooms">
-            <GlassStrip aria-label="Room" size="md" value={place?.id ?? ''} onValueChange={setPlaceId} options={places.map((one) => ({ value: one.id, label: one.label }))} />
-          </div>
-        )}
-        {models.length > 1 && (
-          <div className="room__versions">
-            <GlassStrip aria-label="Version" size="md" value={model.name} onValueChange={setName} options={models.map((one) => ({ value: one.name, label: one.label }))} />
+        {(places.length > 1 || models.length > 1) && (
+          <div className="room__controls" role="group" aria-label="Room controls">
+            {places.length > 1 && (
+              <div className="room__control">
+                <span className="room__control-label">Room</span>
+                <div className="room__strip">
+                  <GlassStrip aria-label="Room" size="md" value={place?.id ?? ''} onValueChange={setPlaceId} options={places.map((one) => ({ value: one.id, label: one.label }))} />
+                </div>
+              </div>
+            )}
+            {models.length > 1 && (
+              <div className="room__control">
+                <span className="room__control-label">Version</span>
+                <div className="room__strip">
+                  <GlassStrip aria-label="Version" size="md" value={model.name} onValueChange={setName} options={models.map((one) => ({ value: one.name, label: one.label }))} />
+                </div>
+              </div>
+            )}
           </div>
         )}
       </div>

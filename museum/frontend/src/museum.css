@@ -482,7 +482,9 @@
 .room__tools {
   position: absolute;
   top: 12px;
+  z-index: 2;
   display: flex;
+  min-width: 0;
   gap: 8px;
 }
 
@@ -493,6 +495,9 @@
 
 .room__tools {
   right: 12px;
+  justify-content: flex-end;
+  flex-wrap: wrap;
+  max-width: calc(100% - 24px);
 }
 
 .room__name {
@@ -505,18 +510,77 @@
   font: 600 14px/1 var(--font-sans);
 }
 
-.room__versions {
-  position: absolute;
-  bottom: 12px;
-  left: 50%;
-  translate: -50%;
+.room__label > * {
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
-.room__rooms {
+.room__controls {
   position: absolute;
-  bottom: 60px;
-  left: 50%;
-  translate: -50%;
+  z-index: 2;
+  right: 0;
+  bottom: 0;
+  left: 0;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 8px 16px;
+  padding: 24px max(12px, env(safe-area-inset-right)) calc(12px + env(safe-area-inset-bottom)) max(12px, env(safe-area-inset-left));
+  background: linear-gradient(180deg, transparent 0%, var(--panel) 38%);
+  backdrop-filter: blur(8px);
+}
+
+.room__control {
+  display: grid;
+  flex: 1 1 220px;
+  min-width: 0;
+  gap: 4px;
+}
+
+.room__control-label {
+  padding-inline: 4px;
+  color: var(--ink-2);
+  font: 600 11px/1.2 var(--font-sans);
+}
+
+.room__strip {
+  min-width: 0;
+  overflow-x: auto;
+  overscroll-behavior-inline: contain;
+  scrollbar-width: thin;
+}
+
+.room__strip > .glass-strip {
+  min-width: max-content;
+}
+
+@media (max-width: 520px) {
+  .room__controls {
+    gap: 6px;
+    padding-top: 22px;
+  }
+
+  .room__control {
+    flex-basis: 100%;
+  }
+}
+
+@media (max-width: 359px) {
+  .room__label,
+  .room__tools {
+    top: 8px;
+  }
+
+  .room__label {
+    left: 8px;
+    max-width: calc(100% - 104px);
+  }
+
+  .room__tools {
+    right: 8px;
+  }
 }
 
 .room__middle {
