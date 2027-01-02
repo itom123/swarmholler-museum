@@ -6,9 +6,11 @@ export const KIND: Record<Kind, { one: string; many: string; list: string; add: 
   exhibition: { one: 'Exhibition', many: 'Exhibitions', list: '/exhibitions', add: 'New exhibition', edit: 'Edit exhibition', none: 'No exhibitions yet' },
   artist: { one: 'Artist', many: 'Artists', list: '/artists', add: 'New artist', edit: 'Edit artist', none: 'No artists yet' },
   space: { one: 'Space', many: 'Spaces', list: '/spaces', add: 'New space', edit: 'Edit space', none: 'No spaces yet' },
+  archive: { one: 'Archive', many: 'Archives', list: '/archives', add: 'New archive', edit: 'Edit archive', none: 'No archives yet' },
 }
 
 export const addressOf = (entry: Entry) => `/${entry.kind}/${entry.id}`
+export const inAtlas = (atlas: string, said: Record<string, string> = {}) => `/atlas/${atlas}#${new URLSearchParams({ l: 'en', ...said })}`
 
 export function when(date: string | undefined): string {
   if (!date) return ''
@@ -38,6 +40,7 @@ export function underline(entry: Entry, catalogue: Catalogue, besides = ''): str
   if (entry.kind === 'work') return joined([names('artist'), entry.details.year])
   if (entry.kind === 'exhibition') return joined([names('space'), span(entry.details.from, entry.details.to)])
   if (entry.kind === 'artist') return joined([life(entry.details), entry.details.place])
+  if (entry.kind === 'archive') return joined([entry.details.keeper, span(entry.details.from, entry.details.to)])
   return joined([entry.details.form, place(entry.details)])
 }
 

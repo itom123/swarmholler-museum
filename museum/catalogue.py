@@ -11,6 +11,7 @@ from collections.abc import Iterator
 from pathlib import Path
 
 from museum import pictures, sounds
+from museum.archives import ATLAS, FILE, Archives, Atlas
 from museum.fields import KINDS, LINKS, Field
 from museum.library import Library, bare, is_isbn
 
@@ -22,6 +23,7 @@ DOI = re.compile(r"10\.\d{4,9}/[^\s<>\"]+")
 ROOM = re.compile(r"[a-z0-9][a-z0-9-]{0,80}")
 MODELS = {"planned.glb": "Planned", "installed.glb": "Installed", "photoreal.ply": "Photo-real"}
 LONG, SHORT = 40_000, 500
+VERSION = 1
 
 
 class Refused(Exception):
@@ -69,6 +71,8 @@ def checked(field: Field, value: object) -> str:
         raise Refused(400, "Enter an address that starts with https://.", field.name)
     if field.form == "room" and not ROOM.fullmatch(clean):
         raise Refused(400, "Enter the name of a folder in data/rooms.", field.name)
+    if field.form == "atlas" and not ATLAS.fullmatch(clean):
+        raise Refused(400, "Enter the name of a folder in data/archives.", field.name)
     if field.choices and clean not in field.choices:
         raise Refused(400, "Choose one from the list.", field.name)
     return clean
@@ -79,6 +83,37 @@ def keys(code: str) -> dict[str, str | None]:
     if code and not doi and not is_isbn(code):
         raise Refused(400, "Enter an ISBN or a DOI.", "citations")
     return {"doi": doi[0] if doi else None, "isbn": bare(code) if code and not doi else None}
+
+
+def prepare(conn: sqlite3.Connection) -> None:
+    schema = SCHEMA.read_text(encoding="utf-8")
+    is_old = conn.execute("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'records'").fetchone()
+    if is_old and conn.execute("PRAGMA user_version").fetchone()[0] < VERSION:
+        renew(conn, schema)
+    conn.executescript(schema)
+    conn.execute(f"PRAGMA user_version = {VERSION}")
+
+
+def renew(conn: sqlite3.Connection, schema: str) -> None:
+    columns = "id, kind, title, details, created_at, updated_at, deleted_at"
+    conn.execute("PRAGMA foreign_keys = 0")
+    conn.execute("BEGIN IMMEDIATE")
+    try:
+        table = re.search(r"CREATE TABLE IF NOT EXISTS records (\(.*?\n\));", schema, re.DOTALL)[1]
+        conn.execute(f"CREATE TABLE records_new {table}")
+        conn.execute(f"INSERT INTO records_new({columns}) SELECT {columns} FROM records")
+        conn.execute("DROP TABLE records")
+        conn.execute("ALTER TABLE records_new RENAME TO records")
+        for column in ("archive_id", "file"):
+            conn.execute(f"ALTER TABLE citations ADD COLUMN {column} TEXT")
+        if conn.execute("PRAGMA foreign_key_check").fetchone():
+            raise sqlite3.IntegrityError("A link lost its record.")
+        conn.execute(f"PRAGMA user_version = {VERSION}")
+    except BaseException:
+        conn.execute("ROLLBACK")
+        raise
+    conn.execute("COMMIT")
+    conn.execute("PRAGMA foreign_keys = 1")
 
 
 def models(rooms: Path, room: str) -> list[dict]:
@@ -151,15 +186,16 @@ def room_entries(available: dict[str, list[dict]], details: dict) -> list[dict]:
 
 
 class Catalogue:
-    def __init__(self, data: Path, library: Library, rooms: Path) -> None:
+    def __init__(self, data: Path, library: Library, rooms: Path, archives: Path | None = None) -> None:
         self.data = data
         self.library = library
         self.rooms = rooms
+        self.archives = Archives(archives or data.parent / "archives")
         self.path = data / "museum.sqlite3"
         data.mkdir(parents=True, exist_ok=True)
         with self.open() as conn:
             conn.execute("PRAGMA journal_mode = WAL")
-            conn.executescript(SCHEMA.read_text(encoding="utf-8"))
+            prepare(conn)
 
     @contextlib.contextmanager
     def open(self) -> Iterator[sqlite3.Connection]:
@@ -202,8 +238,15 @@ class Catalogue:
                 if folder.is_dir() and (files := models(self.rooms, folder.name)):
                     available[folder.name] = files
         out = []
+        atlases = set(self.archives.names())
+        details_of = {row["id"]: json.loads(row["details"]) for row in records}
+        cited: dict[str, set] = {}
+        for one in citations:
+            if one["archive_id"] in here:
+                cited.setdefault(details_of[one["archive_id"]].get("atlas", ""), set()).add(one["file"])
+        files = {name: atlas.files(sorted(names)) for name, names in cited.items() if (atlas := self.archives.atlas(name))}
         for row in records:
-            details = json.loads(row["details"])
+            details = details_of[row["id"]]
             if "rooms" in details:
                 details["rooms"] = rooms_in(details)
             places = room_entries(available, details)
@@ -212,20 +255,33 @@ class Catalogue:
                 "createdAt": row["created_at"], "updatedAt": row["updated_at"], "pictures": pictures_of.get(row["id"], []), "sound": heard.get(row["id"]),
                 "models": places[0]["models"] if places else [],
                 "rooms": places,
+                "atlas": details.get("atlas", "") if details.get("atlas") in atlases else "",
             })
         return {
             "fields": {kind: [field._asdict() for field in fields] for kind, fields in KINDS.items()},
             "records": out,
             "links": [{"from": row["from_id"], "to": row["to_id"], "number": row["number"]} for row in links if {row["from_id"], row["to_id"]} <= here],
-            "citations": [self.citation(one, found.get(one["id"]), one["item_id"] in private) for one in citations if one["record_id"] in here],
+            "citations": [
+                self.citation(one, found.get(one["id"]), one["item_id"] in private, self.cited_file(one, details_of, files))
+                for one in citations if one["record_id"] in here
+            ],
             "library": self.library.address(),
             "rooms": sorted(available),
+            "atlases": sorted(atlases),
         }
 
     @staticmethod
-    def citation(one: dict, item: dict | None, hidden: bool) -> dict:
+    def cited_file(one: dict, details: dict[str, dict], files: dict[str, dict]) -> dict | None:
+        if not one["archive_id"]:
+            return None
+        atlas = details.get(one["archive_id"], {}).get("atlas", "")
+        known = files.get(atlas, {}).get(one["file"])
+        return {"archive": one["archive_id"], "id": one["file"], "atlas": atlas if known else "", **({"title": known["title"], "original": known["original"], "pages": known["pages"]} if known else {})}
+
+    @staticmethod
+    def citation(one: dict, item: dict | None, hidden: bool, file: dict | None = None) -> dict:
         said = {"title": "", "authors": [], "year": ""} if hidden else {"title": one["title"], "authors": json.loads(one["authors"]), "year": one["year"]}
-        return {"id": one["id"], "code": "" if hidden else one["isbn"] or one["doi"] or "", "record": one["record_id"], "passage": one["passage"], "note": one["note"], "hidden": hidden, "item": item, **said}
+        return {"id": one["id"], "code": "" if hidden else one["isbn"] or one["doi"] or "", "record": one["record_id"], "passage": one["passage"], "note": one["note"], "hidden": hidden, "item": item, "file": file, **said}
 
     def save(self, record_id: str | None, said: dict) -> str:
         with self.change() as conn:
@@ -291,9 +347,12 @@ class Catalogue:
                 "passage": text(one.get("passage"), 200), "note": text(one.get("note"), 2000),
             }
             item = self.library.item(text(wanted, 80)) if wanted else None
-            if item:
+            row |= {"archive_id": known.get("archive_id"), "file": known.get("file")}
+            if one.get("archive") and not known:
+                row |= self.file_of(conn, text(one["archive"], 80), text(one.get("file"), 60))
+            elif item:
                 row |= {"isbn": item["isbn"], "doi": item["doi"], "sha256": item["sha256"], "title": item["title"], "authors": json.dumps(item["authors"], ensure_ascii=False), "year": item["year"]}
-            elif not wanted:
+            elif not wanted and not row["archive_id"]:
                 row |= {"title": text(one.get("title")), "authors": json.dumps([name for name in map(text, listed(one.get("authors"))) if name], ensure_ascii=False), "year": text(one.get("year"), 40)} | keys(text(one.get("code")))
             if not row["title"]:
                 raise Refused(400, "This book is not in the library." if wanted else "Enter the title of the reference.", "citations")
@@ -301,6 +360,14 @@ class Catalogue:
         conn.execute("DELETE FROM citations WHERE record_id = ?", (record_id,))
         for row in rows:
             conn.execute(f"INSERT INTO citations({', '.join(row)}) VALUES ({', '.join('?' * len(row))})", tuple(row.values()))
+
+    def file_of(self, conn: sqlite3.Connection, archive_id: str, file: str) -> dict:
+        found = conn.execute("SELECT details FROM records WHERE id = ? AND kind = 'archive' AND deleted_at IS NULL", (archive_id,)).fetchone()
+        atlas = self.archives.atlas(json.loads(found["details"]).get("atlas", "")) if found else None
+        known = atlas.files([file]).get(file) if atlas and FILE.fullmatch(file) else None
+        if not known:
+            raise Refused(400, "This file is not in the archive.", "citations")
+        return {"item_id": None, "archive_id": archive_id, "file": file, "title": known["title"], "year": known["released"][:4]}
 
     @staticmethod
     def put_pictures(conn: sqlite3.Connection, record_id: str, said: list) -> None:
@@ -361,3 +428,21 @@ class Catalogue:
             if room == details.get("room") or room in {place["folder"] for place in rooms_in(details)}:
                 return True
         return False
+
+    def shown_atlas(self, name: str) -> tuple[Atlas, sqlite3.Row, dict] | None:
+        atlas = self.archives.atlas(name)
+        if atlas:
+            with self.open() as conn:
+                for row in conn.execute("SELECT id, title, details FROM records WHERE kind = 'archive' AND deleted_at IS NULL ORDER BY created_at"):
+                    details = json.loads(row["details"])
+                    if details.get("atlas") == name:
+                        return atlas, row, details
+        return None
+
+    def in_archives(self, asked: str) -> list[dict]:
+        found = []
+        for name in self.archives.names():
+            if kept := self.shown_atlas(name):
+                total, files = kept[0].search(asked)
+                found.append({"archive": kept[1]["id"], "title": kept[1]["title"], "atlas": name, "total": total, "files": files})
+        return found

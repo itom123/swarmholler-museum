@@ -15,11 +15,11 @@ import { Shelf, unnumbered } from '@/ui/Shelf'
 
 type Sort = 'newest' | 'title' | 'date'
 
-const TYPE_FIELD: Record<Kind, string | null> = { work: 'type', exhibition: 'form', artist: null, space: 'form' }
-const DATE_FIELD: Record<Kind, string | null> = { work: 'year', exhibition: 'from', artist: 'born', space: null }
-const FIRST_SORT: Record<Kind, Sort> = { work: 'newest', exhibition: 'date', artist: 'title', space: 'title' }
-const PLACEHOLDER: Record<Kind, string> = { work: 'Title, artist, year or medium', exhibition: 'Title, space, artist or work', artist: 'Name or place', space: 'Name, city or country' }
-const PAGE = { work: 30, exhibition: 12, artist: 30, space: 30 }
+const TYPE_FIELD: Record<Kind, string | null> = { work: 'type', exhibition: 'form', artist: null, space: 'form', archive: 'form' }
+const DATE_FIELD: Record<Kind, string | null> = { work: 'year', exhibition: 'from', artist: 'born', space: null, archive: 'from' }
+const FIRST_SORT: Record<Kind, Sort> = { work: 'newest', exhibition: 'date', artist: 'title', space: 'title', archive: 'title' }
+const PLACEHOLDER: Record<Kind, string> = { work: 'Title, artist, year or medium', exhibition: 'Title, space, artist or work', artist: 'Name or place', space: 'Name, city or country', archive: 'Title, keeper or period' }
+const PAGE = { work: 30, exhibition: 12, artist: 30, space: 30, archive: 12 }
 
 const order = new Intl.Collator('en-GB', { numeric: true, sensitivity: 'base' }).compare
 
@@ -69,7 +69,7 @@ export function ListPage({ kind }: { kind: Kind }) {
         </div>
         <div data-paged="" className="found-list">
           {!found.length ? <Empty title="No matches" action={<GlassButton size="md" onClick={() => { setQ(''); setType('all') }}>Show all</GlassButton>} />
-            : kind === 'work' || kind === 'exhibition' ? <Shelf items={unnumbered(paged.items)} whole />
+            : kind === 'work' || kind === 'exhibition' || kind === 'archive' ? <Shelf items={unnumbered(paged.items)} whole />
             : <EntryRows entries={paged.items} value={valueOf} />}
           <ListPager page={paged.page} pages={paged.pages} step={paged.step} label={`${words.many}, pages`} />
         </div>

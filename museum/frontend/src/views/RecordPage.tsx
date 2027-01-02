@@ -4,11 +4,13 @@ import { A, navigate, useRoute } from '@/app/router'
 import { toast } from '@/app/toast'
 import { pad } from '@/library/copy'
 import { pictureAt, remove, restore, useCatalogue, type Catalogue, type Citation, type Entry, type Kind, type Linked } from '@/museum/catalogue'
-import { addressOf, KIND, life, sizeOf, span, when } from '@/museum/words'
+import { addressOf, inAtlas, KIND, life, sizeOf, span, when } from '@/museum/words'
 import { roomName, roomOf, visitOf, workGroups, type Visit } from '@/museum/rooms'
 import { Art } from '@/ui/Art'
+import { AtlasPanel } from '@/ui/AtlasPanel'
 import { BookRow } from '@/ui/BookRow'
 import { ConfirmDialog } from '@/ui/ConfirmDialog'
+import { FileRow } from '@/ui/FileRow'
 import { ExternalIcon } from '@/ui/icons'
 import { Facts, PageHead, Panel } from '@/ui/kit'
 import { MoreMenu } from '@/ui/MoreMenu'
@@ -16,10 +18,11 @@ import { EditIcon, WholeRoomIcon } from '@/ui/museum-icons'
 import { Room } from '@/ui/Room'
 import { Shelf, unnumbered } from '@/ui/Shelf'
 import { Sound } from '@/ui/Sound'
+import { INK } from '@/ui/tones'
 import { NotFound } from './NotFound'
 
 const HERO = '(max-width: 639px) 92vw, 560px'
-const ELSEWHERE = new Set(['text', 'web', 'from', 'to', 'opening', 'height', 'width', 'depth', 'born', 'died', 'room', 'address', 'city', 'country'])
+const ELSEWHERE = new Set(['text', 'web', 'from', 'to', 'opening', 'height', 'width', 'depth', 'born', 'died', 'room', 'address', 'city', 'country', 'atlas', 'scans'])
 
 function Names({ items }: { items: readonly Linked[] }) {
   return <>{items.map(({ entry }, at) => <Fragment key={entry.id}>{at > 0 && ', '}<A to={addressOf(entry)}>{entry.title}</A></Fragment>)}</>
@@ -39,6 +42,7 @@ function factsOf(entry: Entry, catalogue: Catalogue): [string, ReactNode][] {
     exhibition: [['Dates', span(details.from, details.to)], ['Opening', when(details.opening)], ['Space', near('space')], ['Artists', near('artist')]] as [string, ReactNode][],
     artist: [['Life', life(details)]] as [string, ReactNode][],
     space: [['Address', [details.address, details.city, details.country].filter(Boolean).join(', ')]] as [string, ReactNode][],
+    archive: [['Dates', span(details.from, details.to)], ['Space', near('space')]] as [string, ReactNode][],
   }[entry.kind]
   const plain = catalogue.fields[entry.kind].filter(({ name, form }) => form !== 'rooms' && !ELSEWHERE.has(name)).map(({ name, label }): [string, ReactNode] => [label, details[name]])
   const after = entry.kind === 'work' ? plain.findIndex(([label]) => label === 'Duration') : 1
@@ -137,10 +141,12 @@ export function Citations({ list }: { list: readonly Citation[] }) {
   return (
     <ol className="recs">
       {list.map((one, at) => {
+        const said = (one.passage || one.note) && <p className="rec__by">{[one.passage, one.note].filter(Boolean).join(' · ')}</p>
+        if (one.file) return <FileRow key={one.id} atlas={one.file.atlas} number={pad(at + 1)} file={{ id: one.file.id, title: one.file.title ?? one.title, original: one.file.original ?? '', pages: one.file.pages }}>{said}</FileRow>
         const book = one.hidden ? null : one.item ?? { id: one.id, itemId: null, kind: 'book' as const, coverHue: one.title.length * 37, title: one.title, authors: one.authors }
         return (
           <BookRow key={one.id} book={book} address={one.item?.address} year={one.item?.year ?? one.year} number={pad(at + 1)}>
-            {(one.passage || one.note) && <p className="rec__by">{[one.passage, one.note].filter(Boolean).join(' · ')}</p>}
+            {said}
           </BookRow>
         )
       })}
@@ -173,14 +179,16 @@ export function RecordPage({ kind, id }: { kind: Kind; id: string }) {
       <PageHead
         title={entry.title}
         byline={kind === 'work' && artists.length > 0 && <Names items={artists} />}
-        aside={catalogue.edits && (
+        aside={(entry.atlas || catalogue.edits) && (
           <div className="panel__actions">
-            <GlassButton size="lg" icon={<EditIcon />} iconPosition="start" onClick={() => navigate(`/edit/${id}`)}>Edit</GlassButton>
-            <MoreMenu label={`More for ${entry.title}`} entries={[{ label: 'Delete', destructive: true, onSelect: () => setAsks(true) }]} />
+            {entry.atlas && <GlassButton asChild size="lg" material="tinted" className={INK}><a href={inAtlas(entry.atlas)}>Open the atlas</a></GlassButton>}
+            {catalogue.edits && <GlassButton size="lg" icon={<EditIcon />} iconPosition="start" onClick={() => navigate(`/edit/${id}`)}>Edit</GlassButton>}
+            {catalogue.edits && <MoreMenu label={`More for ${entry.title}`} entries={[{ label: 'Delete', destructive: true, onSelect: () => setAsks(true) }]} />}
           </div>
         )}
       />
       <Hero entry={entry} rows={factsOf(entry, catalogue)} roomLink={place ? `${addressOf(place.entry)}?${place.query}` : undefined} />
+      {entry.atlas && <AtlasPanel key={entry.atlas} atlas={entry.atlas} />}
       {entry.rooms.length > 0 && <Room entry={entry} visit={visit} onVisit={setVisit} />}
       {entry.details.text && <About text={entry.details.text} />}
       {works.length > 0 && <Works entry={entry} works={works} visit={setVisit} />}

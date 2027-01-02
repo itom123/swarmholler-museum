@@ -15,19 +15,21 @@ PLACES = {
     ".github": (".yml",),
     "docs": (".md",),
     "museum": (".py", ".sql"),
+    "museum/atlas/src": (".css", ".ts"),
     "museum/frontend/src": (".css", ".ts", ".tsx"),
     "museum/viewer/src": (".ts",),
     "ops": (".ps1",),
     "rooms": (".py",),
     "tools": (".py",),
 }
-FRONTEND, VIEWER = "museum/frontend/", "museum/viewer/"
+ATLAS, FRONTEND, VIEWER = "museum/atlas/", "museum/frontend/", "museum/viewer/"
 NAMED = {
     "tools/hooks/pre-push",
     *(FRONTEND + name for name in (
         "index.html", "library-design.json", "package-lock.json", "package.json", "tsconfig.json", "vite.config.ts",
         "src/components/liquid-glass.LICENSE", "src/favicon.svg",
     )),
+    *(ATLAS + name for name in ("index.html", "package-lock.json", "package.json", "tsconfig.json", "vite.config.ts")),
     *(VIEWER + name for name in ("package-lock.json", "package.json", "tsconfig.json", "vite.config.ts")),
 }
 MAX_BYTES = 1024 * 1024
@@ -65,7 +67,7 @@ def path_reason(path: str) -> str | None:
     if path in ROOT_FILES or path in NAMED or re.fullmatch(r"test_\w+\.py", path):
         return None
     place = max((place for place in PLACES if path.startswith(place + "/")), key=len, default=None)
-    if not place or place == "museum" and path.startswith((FRONTEND, VIEWER)):
+    if not place or place == "museum" and path.startswith((ATLAS, FRONTEND, VIEWER)):
         return "this place is private"
     return None if path.endswith(PLACES[place]) else f"only {', '.join(PLACES[place])} files are public in {place}"
 

@@ -9,7 +9,7 @@ const PAINT: Record<SourceTone, readonly [string, string, string]> = {
   github: ['#b79bff', '#7d4df0', '#5b2fc4'],
   zlib: ['#5cc2ff', '#0a84ff', '#0866e0'],
   copies: ['#ff94c2', '#db3a86', '#a3195c'],
-  index: ['#9a9aa1', '#6b6b72', '#4c4c52'],
+  index: ['#5f8fd6', '#0b346e', '#062247'],
 }
 
 export function SourceOrb({ tone, icon: Icon }: { tone: SourceTone; icon: SourceIcon }) {

@@ -9,7 +9,7 @@ export const unnumbered = (entries: readonly Entry[]): Linked[] => entries.map((
 
 export function Shelf({ items, whole = false, besides }: { items: readonly Linked[]; whole?: boolean; besides?: string }) {
   const catalogue = useCatalogue()!
-  const look = items[0]?.entry.kind === 'exhibition' ? 'exhibitions' : 'works'
+  const look = ['exhibition', 'archive'].includes(items[0]?.entry.kind ?? '') ? 'exhibitions' : 'works'
   return (
     <ul className={`shelf shelf--${look}`} data-whole={whole || undefined}>
       {items.map(({ entry, number }) => {

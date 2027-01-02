@@ -7,6 +7,7 @@ import json
 import logging
 import os
 import re
+import sqlite3
 import threading
 import traceback
 import urllib.parse
@@ -15,6 +16,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 from museum import home, pictures, sounds
+from museum.archives import ATLAS, FILE, PARTS, TYPEFACE, WIDTHS, Atlas
 from museum.catalogue import MODELS, ROOM, Catalogue, Refused
 from museum.library import ORIGIN, Library
 from museum.members import Members
@@ -34,24 +36,31 @@ ENTRY = "room.js"
 KEPT = "private, max-age=31536000, immutable"
 ICON = re.sub(rb"\s*\n\s*", b"", (Path(__file__).with_name("frontend") / "src" / "favicon.svg").read_bytes())
 ID = r"([0-9a-f-]{36})"
+IN_ATLAS = re.compile(rf"{API}/archives/({ATLAS.pattern})(?:/(.+))?")
+SCAN = re.compile(rf"files/({FILE.pattern})(?:/(\d{{1,2}})(?:\.pdf|/(\d{{1,5}})/(\d{{1,4}})))?")
 RANGE = re.compile(r"bytes=([0-9]{0,18})-([0-9]{0,18})")
 
 
 class Museum(ThreadingHTTPServer):
     daemon_threads = True
     allow_reuse_address = os.name != "nt"
+    request_queue_size = 64
 
-    def __init__(self, port: int, catalogue: Catalogue, page: Path, viewer: Path, members: Members | None = None, address: str = ADDRESS) -> None:
-        super().__init__((HOST, port), Handler)
+    def __init__(self, port: int, catalogue: Catalogue, page: Path, viewer: Path, members: Members | None = None, address: str = ADDRESS, atlas: Path | None = None) -> None:
         self.catalogue = catalogue
+        super().__init__((HOST, port), Handler)
         self.members = members or Members()
         self.address = address
         self.page = page
-        self.served = ServedPage()
         self.viewer = viewer
+        self.atlas = atlas or home.atlas()
         self.parts: dict[str, ServedPage] = {}
         self.changing = 0
         self.counting = threading.Lock()
+
+    def server_close(self) -> None:
+        super().server_close()
+        self.catalogue.archives.pages.stop()
 
     @contextlib.contextmanager
     def change(self) -> Iterator[None]:
@@ -202,7 +211,7 @@ class Handler(BaseHTTPRequestHandler):
 
     def state(self) -> dict:
         state = self.server.catalogue.state()
-        return {**state, "rooms": state["rooms"] if self.edits else [], "edits": self.edits, "signedIn": bool(self.visitor)}
+        return {**state, "rooms": state["rooms"] if self.edits else [], "atlases": state["atlases"] if self.edits else [], "edits": self.edits, "signedIn": bool(self.visitor)}
 
     def write(self, path: str, query: dict) -> None:
         catalogue, method = self.server.catalogue, self.command
@@ -253,23 +262,54 @@ class Handler(BaseHTTPRequestHandler):
         if one := re.fullmatch(rf"{API}/rooms/({ROOM.pattern})/([\w.-]+)", path):
             if one[2] in MODELS and catalogue.shows_room(one[1]):
                 return self.send_file(catalogue.rooms / one[1] / one[2], f"{one[1]}-{one[2]}", "application/octet-stream")
+        if path == f"{API}/files":
+            return self.say({"archives": catalogue.in_archives(query.get("q", "")[:200])})
+        if one := IN_ATLAS.fullmatch(path):
+            if kept := catalogue.shown_atlas(one[1]):
+                return self.in_atlas(*kept, one[2] or "")
         if path == "/favicon.svg":
             return self.reply(200, ICON, "image/svg+xml", Cache_Control="public, max-age=86400")
         if one := re.fullmatch(r"/viewer/([\w.-]+\.js)", path):
             return self.part(one[1])
         if path.startswith(("/api/", "/viewer/")) or path == "/favicon.ico":
             raise Refused(404, "Nothing here.")
-        if not self.server.page.is_file():
+        page = self.server.atlas if re.fullmatch(f"/atlas/{ATLAS.pattern}", path) else self.server.page
+        if not page.is_file():
             raise Refused(503, "The page is not built yet.")
-        answer = self.server.served.answer(self.server.page, self.headers)
-        self.reply(answer.status, answer.body, "text/html; charset=utf-8", Cache_Control="no-cache", **answer.headers)
+        self.whole(page, "text/html; charset=utf-8")
 
-    def part(self, name: str) -> None:
-        file = self.server.viewer / name
+    def whole(self, file: Path, mime: str, cache: str = "no-cache") -> None:
         if not file.is_file():
             raise Refused(404, "Nothing here.")
-        answer = self.server.parts.setdefault(name, ServedPage()).answer(file, self.headers)
-        self.reply(answer.status, answer.body, "text/javascript; charset=utf-8", Cache_Control="no-cache" if name == ENTRY else KEPT, **answer.headers)
+        answer = self.server.parts.setdefault(str(file), ServedPage()).answer(file, self.headers)
+        self.reply(answer.status, answer.body, mime, Cache_Control=cache, **answer.headers)
+
+    def part(self, name: str) -> None:
+        self.whole(self.server.viewer / name, "text/javascript; charset=utf-8", "no-cache" if name == ENTRY else KEPT)
+
+    def in_atlas(self, atlas: Atlas, record: sqlite3.Row, details: dict, what: str) -> None:
+        opens = self.edits or details.get("scans") == "Members"
+        if not what:
+            return self.say({"id": record["id"], "title": record["title"], "scans": opens})
+        if what in PARTS:
+            return self.whole(atlas.folder / what, "application/json; charset=utf-8", "private, no-cache")
+        if (name := what.removeprefix("fonts/")) != what and TYPEFACE.fullmatch(name):
+            return self.send_file(atlas.folder / "fonts" / name, name, f"font/{name.rpartition('.')[2]}", KEPT)
+        if one := SCAN.fullmatch(what):
+            file, part, page, width = one.groups()
+            if not opens:
+                raise Refused(403, "The scans are not open to members yet.")
+            if not part:
+                return self.say({"parts": atlas.parts(file)})
+            path = atlas.scan(file, int(part), int(page or 1))
+            if path and not page:
+                return self.send_file(path, f"{file}-{part}.pdf", "application/pdf", KEPT, "inline")
+            if path and int(width) in WIDTHS:
+                body = self.server.catalogue.archives.pages.draw(path, int(page), int(width))
+                if not body:
+                    raise Refused(503, "This page could not be drawn. Try again.")
+                return self.found(body, "image/webp")
+        raise Refused(404, "Nothing here.")
 
     def found(self, body: bytes | None, mime: str) -> None:
         if body is None:
@@ -287,7 +327,7 @@ class Handler(BaseHTTPRequestHandler):
             return None
         return int(first), min(int(last or size), size - 1)
 
-    def send_file(self, path: Path, name: str, mime: str, cache: str = "private, no-cache") -> None:
+    def send_file(self, path: Path, name: str, mime: str, cache: str = "private, no-cache", shown: str = "attachment") -> None:
         try:
             stream = path.open("rb")
         except OSError:
@@ -304,7 +344,7 @@ class Handler(BaseHTTPRequestHandler):
             self.send_header("Accept-Ranges", "bytes")
             self.send_header("Content-Type", mime)
             self.send_header("Content-Length", str(last - first + 1))
-            self.send_header("Content-Disposition", f"attachment; filename*=UTF-8''{urllib.parse.quote(name)}")
+            self.send_header("Content-Disposition", f"{shown}; filename*=UTF-8''{urllib.parse.quote(name)}")
             self.send_header("X-Content-Type-Options", "nosniff")
             self.send_header("Cache-Control", cache)
             self.end_headers()
@@ -320,7 +360,7 @@ def serve(port: int = PORT) -> None:
     logs = home.root() / "data" / "logs"
     logs.mkdir(parents=True, exist_ok=True)
     logging.basicConfig(filename=logs / "museum.log", level=logging.INFO, format="%(asctime)s %(message)s", encoding="utf-8")
-    catalogue = Catalogue(folder, Library(home.library()), home.rooms())
+    catalogue = Catalogue(folder, Library(home.library()), home.rooms(), home.archives())
     with Museum(port, catalogue, home.page(), home.viewer()) as server:
         logging.getLogger("museum").info("open on port %s, release %s", port, os.environ.get("MUSEUM_RELEASE", "")[:7] or "none")
         with contextlib.suppress(KeyboardInterrupt):

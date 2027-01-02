@@ -8,7 +8,7 @@ import { LocalIcon, OfflineIcon, PersonIcon, SearchIcon } from '@/ui/icons'
 import { Empty } from '@/ui/kit'
 import { LensTabs, type LensTab } from '@/ui/LensTabs'
 import { MoreMenu } from '@/ui/MoreMenu'
-import { ExhibitionIcon, FrameIcon, SpaceIcon } from '@/ui/museum-icons'
+import { ArchiveIcon, ExhibitionIcon, FrameIcon, SpaceIcon } from '@/ui/museum-icons'
 import { SourceOrb } from '@/ui/SourceOrb'
 import { EditorPage } from '@/views/EditorPage'
 import { ListPage } from '@/views/ListPage'
@@ -24,16 +24,20 @@ import { toast } from './toast'
 type Place = 'search' | Kind
 type Addresses = Record<Place, string>
 
-const KINDS: readonly Kind[] = ['work', 'exhibition', 'artist', 'space']
-const HOME: Addresses = { search: '/', work: '/works', exhibition: '/exhibitions', artist: '/artists', space: '/spaces' }
+const KINDS: readonly Kind[] = ['work', 'exhibition', 'artist', 'space', 'archive']
+const HOME: Addresses = { search: '/', work: '/works', exhibition: '/exhibitions', artist: '/artists', space: '/spaces', archive: '/archives' }
 const PLACES: readonly Omit<LensTab<Place>, 'to'>[] = [
   { value: 'search', label: 'Search', icon: <SearchIcon /> },
   { value: 'work', label: KIND.work.many, icon: <FrameIcon /> },
   { value: 'exhibition', label: KIND.exhibition.many, icon: <ExhibitionIcon /> },
   { value: 'artist', label: KIND.artist.many, icon: <PersonIcon /> },
   { value: 'space', label: KIND.space.many, icon: <SpaceIcon /> },
+  { value: 'archive', label: KIND.archive.many, icon: <ArchiveIcon /> },
 ]
 
+const ATLAS = /^\/atlas\/[a-z0-9-]+(#.*)?$/
+
+const nextOf = ({ query }: Route) => { const next = query.get('next') ?? ''; return ATLAS.test(next) ? next : '' }
 const placeOf = ({ path }: Route) => PLACES.find(({ value }) => HOME[value] === path)?.value ?? null
 const kindOf = (word: string | undefined) => KINDS.find((kind) => kind === word)
 
@@ -66,6 +70,7 @@ export function Shell() {
   const failure = useFailure()
   const isClosed = useIsClosed()
   const place = placeOf(route)
+  const next = nextOf(route)
   const address = route.path + (route.query.size ? `?${route.query}` : '')
   const last = useRef<Addresses>(HOME)
   if (place === 'search') last.current = { ...last.current, search: address }
@@ -88,6 +93,8 @@ export function Shell() {
     return () => document.removeEventListener('keydown', onKey)
   }, [])
 
+  useEffect(() => { if (catalogue && next) location.replace(next) }, [catalogue, next])
+
   const content = useRef<HTMLDivElement>(null)
   const shownPath = useRef(route.path)
   useEffect(() => {
@@ -103,7 +110,7 @@ export function Shell() {
         <Header place={from.current ?? shown} here={place} addresses={last.current} library={catalogue?.library ?? ''} isClosed={isClosed} isSignedIn={!!catalogue?.signedIn} />
       </div>
       <div id="main" className="content" ref={content} tabIndex={-1} onKeyDown={moveByRow}>
-        {catalogue ? (
+        {catalogue && next ? null : catalogue ? (
           <>
             <Kept show={place === 'search'}><SearchPage /></Kept>
             {KINDS.map((kind) => <Kept key={kind} show={place === kind}><Page><ListPage kind={kind} /></Page></Kept>)}

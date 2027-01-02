@@ -77,6 +77,18 @@ assert.deepEqual(body.citations, [{ id: 'c', itemId: 'book', title: 'Harbour', a
 assert.equal(body.updatedAt, 7)
 """)
 
+    def test_a_file_of_an_archive_is_named_once_and_then_kept(self):
+        self.run_script("""
+const papers = entry('papers', 'archive', { details: { atlas: 'harbour' } })
+const catalogue = catalogueOf([papers], [], [{ id: 'c', title: 'Harbour conference', authors: [], year: '2001', code: '', passage: '', note: '', hidden: false, item: null, file: { archive: 'papers', id: '7-1', atlas: 'harbour', original: '港湾会議' } }])
+const draft = open(papers, catalogue)
+assert.equal(draft.cites[0].file.original, '港湾会議')
+draft.cites.push({ key: 'k', book: null, file: { archive: 'papers', id: '7-2' }, title: 'Lights', authors: '', year: '', code: '', passage: 'p. 4', note: '' })
+const [kept, added] = editor.bodyOf('archive', draft, 1).citations
+assert.ok(!('archive' in kept) && kept.id === 'c')
+assert.deepEqual([added.archive, added.file, added.passage], ['papers', '7-2', 'p. 4'])
+""")
+
     def test_the_editor_shows_the_works_in_the_order_of_the_page(self):
         self.run_script("""
 const { show, catalogue } = hang()

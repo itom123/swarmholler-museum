@@ -10,12 +10,12 @@ Swarmholler Museum: a personal archive of artworks, exhibitions, exhibition spac
 |---|---|---|
 | Repository | `itom123/swarmholler-AA` | `itom123/swarmholler-museum` (public) |
 | Local folder | `..\swarmholler-AA` | `swarmholler-records` (the name differs from the repository) |
-| Subject | Books, papers, notes | Artists, artworks, exhibitions, venues, 3D models |
+| Subject | Books, papers, notes | Artists, artworks, exhibitions, venues, archives, 3D models |
 | Public address | `library.` prefix | `museum.` prefix on the same domain |
 
 **This folder is live. Do not edit, commit or switch branches in `swarmholler-records`.** A file that is saved here is public in some minutes. Work in a worktree and send a pull request: `docs/AUTOMATION.md` has the steps. Only `data/` is for work in this folder, and it is never published.
 
-**State:** the 3D rooms (`rooms/`, four skills), the automation (`tools/`) and the website (`museum/`) work. The website is at `http://127.0.0.1:8760` on this PC. From outside, the members of the library can sign in and look, and only the owner edits. The public address needs one entry in the Cloudflare Tunnel: see "Who can see it" in `docs/WEBSITE.md`. The catalogue has two exhibitions with their works. The page of an exhibition shows its 3D room, and the page of a work plays its sound. Update this file in the same pull request that changes this. Do not describe something as working before it is.
+**State:** the 3D rooms (`rooms/`, four skills), the automation (`tools/`) and the website (`museum/`) work. The website is at `http://127.0.0.1:8760` on this PC. From outside, the members of the library can sign in and look, and only the owner edits. The public address needs one entry in the Cloudflare Tunnel: see "Who can see it" in `docs/WEBSITE.md`. The catalogue has two exhibitions with their works. The page of an exhibition shows its 3D room, and the page of a work plays its sound. An archive can have an atlas: a page of all its files with a reader for the scans, closed to members until the owner opens them. Update this file in the same pull request that changes this. Do not describe something as working before it is.
 
 ## The owner's decisions
 
@@ -67,6 +67,7 @@ Read `docs/WEBSITE.md` before you change `museum/`.
 
 - **The design is the library's.** The files that `tools/library_design.py` lists come from `swarmholler-AA` and must stay the same. To change one, change it in the library, then run `--take`. Words, colours of sections and everything about pictures are the museum's own.
 - **The 3D viewer** is `museum/viewer`, a separate package. The versions of three.js and Spark are fixed together: try a photo-real room before you change one.
+- **The atlas of an archive** is `museum/atlas`, a separate package. Read `docs/ARCHIVES.md` first. Its texts, fonts and data are in `data/archives`, never in the repository.
 - **To catalogue a set**, follow "Enter a set" in `docs/WEBSITE.md`.
 - **A new catalogue field** is one line in `museum/fields.py`, without a change to the database.
 - **Never name a private book of the library**, and never write to the library's database.
@@ -158,7 +159,7 @@ py -3.14 -m venv .venv; .venv\Scripts\python.exe -m pip install -r requirements.
 .venv\Scripts\python.exe tools\auto_sync.py --status                                  # the last result of the sync
 .venv\Scripts\python.exe tools\go_live.py --status                                    # which version of the site runs
 .venv\Scripts\python.exe tools\copies.py --status                                     # the last copy to the second disk
-cd museum\frontend; npm ci; npm run build:live                                       # types and page; the same in museum\viewer
+cd museum\frontend; npm ci; npm run build:live                                       # types and page; the same in museum\viewer and museum\atlas
 ```
 
 To send a change:
