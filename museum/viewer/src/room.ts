@@ -6,13 +6,14 @@ import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js'
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js'
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js'
 import { cameraRange, firstView, kindOf, shapeOf, upOf, type Shape, type View } from './firstView'
+import { makeLighter } from './lighter'
 import { frontOf } from './shape'
 import type { Sorter } from './splats'
 
 export type Watch = { onPick: (title: string | null) => void; onMove: (isWhole: boolean) => void }
 export type Version = { place: string; address: string; touch?: string }
 export type Room = {
-  show: (version: Version, onProgress: (share: number) => void) => Promise<void>
+  show: (version: Version, onProgress: (share: number) => void) => Promise<number>
   whole: () => void
   look: (title: string) => boolean
   step: (by: number) => void
@@ -20,15 +21,21 @@ export type Room = {
   close: () => void
 }
 
+type Aim = View & { front?: Vector3 }
 type Loaded = { object: Object3D; works: Map<string, Object3D>; ceiling: Object3D[]; shape: Shape }
 
 const FLIGHT_MS = 700
 const CLICK_PX = 6
+const TAP_PX = 12
+const FINGER_PX = 16
+const AROUND = Array.from({ length: 8 }, (_, at) => [Math.cos(at * Math.PI / 4) * FINGER_PX, Math.sin(at * Math.PI / 4) * FINGER_PX])
 const FLAT = 0.75
 const TRUE_COLOURS = new Set(['work', 'projection'])
 const SAME_PLACE = 0.01
 const SORT_MS = 5000
 const LOOK_AGAIN_MS = 30
+const ASIDE = (Math.PI * 75) / 180
+const ABOVE_FLOOR = 0.1
 
 const isMesh = (one: Object3D): one is Mesh => (one as Mesh).isMesh
 const eased = (part: number) => (part < 0.5 ? 4 * part ** 3 : 1 - (2 - 2 * part) ** 3 / 2)
@@ -98,6 +105,7 @@ export function open(host: HTMLElement, watch: Watch): Room {
   const light = new DirectionalLight(0xffffff, 0.9)
   const ray = new Raycaster()
   const isStill = matchMedia('(prefers-reduced-motion: reduce)')
+  const isTouch = matchMedia('(pointer: coarse)').matches
   const loaded = new Map<string, Promise<Loaded>>()
   const listening = new AbortController()
   const { signal } = listening
@@ -105,6 +113,7 @@ export function open(host: HTMLElement, watch: Watch): Room {
   let shown: { place: string; address: string; touch: Loaded } | null = null
   let start: View | null = null
   let flight: { began: number; a: View; b: View } | null = null
+  let front: Vector3 | undefined
   let frame = 0
   let asked = 0
   let last = performance.now()
@@ -155,8 +164,22 @@ export function open(host: HTMLElement, watch: Watch): Room {
       camera.position.clamp(inside.min, inside.max)
       camera.lookAt(controls.target)
     }
+    const floor = touch.shape.bounds.min.y + ABOVE_FLOOR
+    if (camera.position.y < floor) {
+      camera.position.y = floor
+      camera.lookAt(controls.target)
+    }
     const below = camera.position.y <= touch.shape.bounds.max.y
     for (const one of touch.ceiling) one.visible = below
+  }
+
+  function stayInFront() {
+    const middle = front ? Math.atan2(front.x, front.z) : 0
+    const { x, z } = camera.position.clone().sub(controls.target)
+    const aside = Math.abs(((Math.atan2(x, z) - middle + 3 * Math.PI) % (2 * Math.PI)) - Math.PI)
+    const isHeld = !!front && aside <= ASIDE
+    controls.minAzimuthAngle = isHeld ? middle - ASIDE : -Infinity
+    controls.maxAzimuthAngle = isHeld ? middle + ASIDE : Infinity
   }
 
   function draw(now: number) {
@@ -167,7 +190,10 @@ export function open(host: HTMLElement, watch: Watch): Room {
       const part = Math.min(1, (now - flight.began) / FLIGHT_MS)
       camera.position.lerpVectors(flight.a.from, flight.b.from, eased(part))
       controls.target.lerpVectors(flight.a.to, flight.b.to, eased(part))
-      if (part === 1) flight = null
+      if (part === 1) {
+        flight = null
+        stayInFront()
+      }
       request()
     }
     if (controls.update(seconds)) request()
@@ -179,13 +205,17 @@ export function open(host: HTMLElement, watch: Watch): Room {
     renderer.render(scene, camera)
   }
 
-  function fly(view: View) {
+  function fly(view: Aim) {
     isByHand = false
+    front = undefined
+    stayInFront()
+    front = view.front
     const b = { from: view.from.clone(), to: view.to.clone() }
     if (isStill.matches || !shown) {
       camera.position.copy(b.from)
       controls.target.copy(b.to)
       flight = null
+      stayInFront()
     } else flight = { began: performance.now(), a: { from: camera.position.clone(), to: controls.target.clone() }, b }
     request()
   }
@@ -208,6 +238,8 @@ export function open(host: HTMLElement, watch: Watch): Room {
     if (!reset) return
     isByHand = false
     flight = null
+    front = undefined
+    stayInFront()
     controls.enableDamping = false
     controls.update()
     controls.enableDamping = true
@@ -216,9 +248,10 @@ export function open(host: HTMLElement, watch: Watch): Room {
     controls.update()
   }
 
-  function workView(work: Object3D): View {
+  function workView(work: Object3D): Aim {
     const room = shown!.touch
-    const { centre, normal } = facing(work, room.shape.bounds.getCenter(new Vector3()))
+    const { centre, normal, share } = facing(work, room.shape.bounds.getCenter(new Vector3()))
+    const front = share > FLAT && Math.abs(normal.y) <= 0.7 ? normal.clone() : undefined
     const size = new Box3().setFromObject(work).getSize(new Vector3())
     if (Math.abs(normal.y) > 0.7) {
       const side = camera.position.clone().sub(centre).setY(0).normalize()
@@ -228,7 +261,7 @@ export function open(host: HTMLElement, watch: Watch): Room {
     const far = Math.max(0.35, distanceFor(wide, Math.max(size.y, 0.05)) * 1.35)
     const from = centre.clone().addScaledVector(normal, far)
     if (room.ceiling.length) interior(room).clampPoint(from, from)
-    return { from, to: centre }
+    return { from, to: centre, front }
   }
 
   function reflecting(glass: MeshPhysicalMaterial) {
@@ -256,7 +289,9 @@ export function open(host: HTMLElement, watch: Watch): Room {
         if (shape.bounds.isEmpty()) throw new Error('Empty room')
         return { object, works: new Map<string, Object3D>(), ceiling: [], shape }
       }
-      const { scene: object } = await new GLTFLoader().parseAsync(file, '')
+      const loader = new GLTFLoader()
+      if (isTouch) makeLighter(loader)
+      const { scene: object } = await loader.parseAsync(file, '')
       object.updateMatrixWorld(true)
       const up = upOf(object)
       if (up.y !== 1) {
@@ -297,10 +332,10 @@ export function open(host: HTMLElement, watch: Watch): Room {
     })
   }
 
-  async function show({ place, address, touch }: Version, onProgress: (share: number) => void) {
+  async function show({ place, address, touch }: Version, onProgress: (share: number) => void): Promise<number> {
     const turn = ++asked
     const [next, other] = await Promise.all([model(address, onProgress), touch ? model(touch, () => {}).catch(() => null) : null])
-    if (isClosed || turn !== asked) return
+    if (isClosed || turn !== asked) return 0
     const held = other ?? next
     if (other) {
       next.object.quaternion.copy(other.object.quaternion)
@@ -315,22 +350,33 @@ export function open(host: HTMLElement, watch: Watch): Room {
     scene.add(next.object)
     placed.add(next.object)
     if (isSplat(address)) await sorted()
-    if (isClosed || turn !== asked) return
+    if (isClosed || turn !== asked) return 0
     for (const other of placed) if (other !== next.object) scene.remove(other)
     placed.clear()
     placed.add(next.object)
     shown = { place, address, touch: held }
     controls.enabled = true
     draw(performance.now())
+    return held.works.size
   }
 
-  function under(event: PointerEvent): string | null {
+  function under({ clientX, clientY }: { clientX: number; clientY: number }): string | null {
     if (!shown?.touch) return null
     const place = canvas.getBoundingClientRect()
-    ray.setFromCamera(new Vector2(((event.clientX - place.left) / place.width) * 2 - 1, 1 - ((event.clientY - place.top) / place.height) * 2), camera)
+    ray.setFromCamera(new Vector2(((clientX - place.left) / place.width) * 2 - 1, 1 - ((clientY - place.top) / place.height) * 2), camera)
     let hit: Object3D | null = ray.intersectObject(shown.touch.object, true).find(({ object }) => isDrawn(object))?.object ?? null
     while (hit && !hit.userData.title) hit = hit.parent
     return hit ? (hit.userData.title as string) : null
+  }
+
+  function pressed(event: PointerEvent): string | null {
+    const title = under(event)
+    if (title || event.pointerType !== 'touch') return title
+    for (const [x, y] of AROUND) {
+      const near = under({ clientX: event.clientX + x, clientY: event.clientY + y })
+      if (near) return near
+    }
+    return null
   }
 
   function look(title: string) {
@@ -373,16 +419,21 @@ export function open(host: HTMLElement, watch: Watch): Room {
   host.addEventListener('wheel', (event) => { if (!isEngaged && !isFull && !event.ctrlKey) event.stopPropagation() }, { capture: true, passive: true, signal })
   canvas.addEventListener('pointerdown', (event) => {
     isEngaged = true
+    controls.zoomToCursor = event.pointerType !== 'touch'
+    if (flight) stayInFront()
     flight = null
     press = event.isPrimary && event.button === 0 ? { x: event.clientX, y: event.clientY } : null
   }, { signal })
   canvas.addEventListener('pointerleave', () => { isEngaged = false }, { signal })
+  canvas.addEventListener('pointercancel', () => { press = null }, { signal })
+  canvas.addEventListener('webglcontextrestored', request, { signal })
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) request() }, { signal })
   canvas.addEventListener('pointermove', (event) => {
-    if (press && Math.hypot(event.clientX - press.x, event.clientY - press.y) > CLICK_PX) press = null
+    if (press && Math.hypot(event.clientX - press.x, event.clientY - press.y) > (event.pointerType === 'touch' ? TAP_PX : CLICK_PX)) press = null
     if (!event.buttons) canvas.style.cursor = under(event) ? 'pointer' : 'grab'
   }, { signal })
   canvas.addEventListener('pointerup', (event) => {
-    const title = press && under(event)
+    const title = press && pressed(event)
     press = null
     if (title) look(title)
   }, { signal })

@@ -1,16 +1,16 @@
 import './atlas.css'
 import { A, X, about, ask, base, idOf, late } from './data.ts'
-import { $, tip } from './dom.ts'
-import { closeCard, openCard } from './card.ts'
-import { drawFindings } from './findings.ts'
+import { $, goTo, listenTips, tip, wideEnough } from './dom.ts'
+import { closeCard, cover, openCard, shutCard } from './card.ts'
+import { drawFindings, forgetFindings } from './findings.ts'
 import { drawGlobe, gatherNet, listenGlobe } from './globe.ts'
-import { drawGrid, drawRows, listenGrid } from './grid.ts'
+import { clearRows, drawGrid, drawRows, listenGrid } from './grid.ts'
 import { drawLens, gatherLens, listenLens, stop } from './lens.ts'
 import { drawNet, drawSide, drawTables, listenTables } from './net.ts'
 import { closeReader, isReading, listenReader, openReader } from './reader.ts'
 import { learn } from './search.ts'
 import { drawShelf } from './shelf.ts'
-import { S, compute, followDark, found, load, onChange, onFile, only, save, set } from './state.ts'
+import { S, compute, followDark, found, hasLeft, load, onChange, onFile, only, save, set } from './state.ts'
 import { drawTop, onLanguage } from './top.ts'
 import { drawTour, showStep, walk } from './tour.ts'
 
@@ -38,7 +38,7 @@ function show() {
   draw()
   if (cur < 0) {
     closeReader(true)
-    if (!$('card').hidden) closeCard()
+    if (!$('card').hidden) shutCard()
     return
   }
   openCard(cur, true)
@@ -67,6 +67,7 @@ listenGlobe()
 listenTables()
 listenGrid()
 listenReader()
+listenTips()
 show()
 showStep()
 
@@ -79,7 +80,9 @@ $('night').addEventListener('click', () => {
 })
 $('brand').addEventListener('click', () => scrollTo({ top: 0, behavior: 'smooth' }))
 $('walk').addEventListener('click', () => walk(1))
+$('hits').addEventListener('click', () => goTo($('db')))
 addEventListener('popstate', () => {
+  if (hasLeft()) return
   stop()
   load()
   show()
@@ -94,6 +97,7 @@ field.addEventListener('input', () => {
 field.addEventListener('keydown', (event) => {
   if (event.key !== 'Enter') return
   clearTimeout(typing)
+  field.blur()
   set({ q: field.value }, 'db')
 })
 document.addEventListener('keydown', (event) => {
@@ -106,18 +110,28 @@ document.addEventListener('keydown', (event) => {
     field.focus()
   }
 })
-let sizing = 0
+let [sizing, wide] = [0, innerWidth]
 addEventListener('resize', () => {
   clearTimeout(sizing)
   sizing = window.setTimeout(() => {
+    cover()
+    if (innerWidth === wide) return drawRows()
+    wide = innerWidth
     drawLens()
     drawGlobe()
-    drawRows()
+    drawNet()
+    drawFindings()
+    drawShelf()
+    clearRows()
   }, 80)
 })
 document.fonts.addEventListener('loadingdone', () => {
   drawLens()
   drawGlobe()
+  if (innerWidth > wideEnough) return
+  forgetFindings()
+  drawNet()
+  drawFindings()
 })
 void Promise.allSettled([learnLate('notes'), learnLate('contents')])
 Object.assign(window, { __atlas: { S, set, only, openCard, closeCard, walk, about, text: X, data: A, idOf, get ready() { return !!(late.notes && late.contents) }, get SEL() { return found.list } } })

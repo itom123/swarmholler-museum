@@ -1,4 +1,4 @@
-import { Fragment, useId, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
+import { Fragment, useEffect, useId, useLayoutEffect, useRef, useState, type MouseEvent, type PointerEvent, type ReactNode } from 'react'
 import { GlassButton } from '@/components/liquid-glass'
 import { A, navigate, useRoute } from '@/app/router'
 import { toast } from '@/app/toast'
@@ -15,6 +15,7 @@ import { ExternalIcon } from '@/ui/icons'
 import { Facts, PageHead, Panel } from '@/ui/kit'
 import { MoreMenu } from '@/ui/MoreMenu'
 import { EditIcon, WholeRoomIcon } from '@/ui/museum-icons'
+import { PictureView } from '@/ui/PictureView'
 import { Room } from '@/ui/Room'
 import { Shelf, unnumbered } from '@/ui/Shelf'
 import { Sound } from '@/ui/Sound'
@@ -22,6 +23,7 @@ import { INK } from '@/ui/tones'
 import { NotFound } from './NotFound'
 
 const HERO = '(max-width: 639px) 92vw, 560px'
+const SWIPE_PX = 40
 const ELSEWHERE = new Set(['text', 'web', 'from', 'to', 'opening', 'height', 'width', 'depth', 'born', 'died', 'room', 'address', 'city', 'country', 'atlas', 'scans'])
 
 function Names({ items }: { items: readonly Linked[] }) {
@@ -54,6 +56,27 @@ function factsOf(entry: Entry, catalogue: Catalogue): [string, ReactNode][] {
 function Hero({ entry, rows, roomLink }: { entry: Entry; rows: [string, ReactNode][]; roomLink?: string }) {
   const [chosen, choose] = useState<string | null>(null)
   const picture = entry.pictures.find(({ id }) => id === chosen) ?? entry.pictures[0]
+  const at = Math.max(0, entry.pictures.indexOf(picture))
+  const [isOpen, setOpen] = useState(false)
+  const strip = useRef<HTMLDivElement>(null)
+  const from = useRef<{ x: number; y: number } | null>(null)
+  useEffect(() => {
+    const [row, frame] = [strip.current, strip.current?.children[at] as HTMLElement | undefined]
+    if (chosen && row && frame) row.scrollTo({ left: frame.offsetLeft - (row.clientWidth - frame.offsetWidth) / 2, behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'instant' : 'smooth' })
+  }, [at, chosen])
+  const show = (next: number) => { if (entry.pictures[next]) choose(entry.pictures[next].id) }
+  const hold = ({ pointerType, isPrimary, clientX: x, clientY: y }: PointerEvent) => { from.current = pointerType === 'touch' && isPrimary ? { x, y } : null }
+  const swipe = ({ clientX, clientY }: PointerEvent) => {
+    if (!from.current) return
+    const [x, y] = [clientX - from.current.x, clientY - from.current.y]
+    from.current = null
+    if (Math.abs(x) > SWIPE_PX && Math.abs(x) > 1.5 * Math.abs(y)) show(at - Math.sign(x))
+  }
+  const open = (event: MouseEvent) => {
+    if (!matchMedia('(pointer: coarse)').matches) return
+    event.preventDefault()
+    setOpen(true)
+  }
   const isBlank = !picture && entry.kind !== 'work'
   if (isBlank && !rows.length) return null
   return (
@@ -61,17 +84,18 @@ function Hero({ entry, rows, roomLink }: { entry: Entry; rows: [string, ReactNod
       <div className={`mb-hero ${isBlank ? 'mb-hero--plain' : 'mb-hero--art'}`}>
         {!isBlank && (
           <div className="mb-hero__cover">
-            {picture ? <Art as="a" href={pictureAt(picture, 2400)} target="_blank" rel="noopener" aria-label={`Open ${picture.caption || entry.title}`} entry={entry} picture={picture} sizes={HERO} eager /> : <Art entry={entry} sizes={HERO} />}
+            {picture ? <Art as="a" href={pictureAt(picture, 2400)} target="_blank" rel="noopener" aria-label={`Open ${picture.caption || entry.title}`} entry={entry} picture={picture} sizes={HERO} eager onClick={open} onPointerDown={hold} onPointerUp={swipe} onPointerCancel={() => { from.current = null }} /> : <Art entry={entry} sizes={HERO} />}
             {picture?.caption && <p className="hero-caption">{picture.caption}</p>}
             {entry.pictures.length > 1 && (
-              <div className="frames" role="group" aria-label="Pictures">
-                {entry.pictures.map((one, at) => (
-                  <button key={one.id} type="button" className="frame" aria-label={one.caption || `Picture ${at + 1}`} aria-pressed={one === picture} onClick={() => choose(one.id)}>
+              <div ref={strip} className="frames" role="group" aria-label="Pictures">
+                {entry.pictures.map((one, number) => (
+                  <button key={one.id} type="button" className="frame" aria-label={one.caption || `Picture ${number + 1}`} aria-pressed={one === picture} onClick={() => choose(one.id)}>
                     <Art entry={entry} picture={one} sizes="48px" />
                   </button>
                 ))}
               </div>
             )}
+            {isOpen && <PictureView entry={entry} start={at} onShow={show} onClose={() => setOpen(false)} />}
           </div>
         )}
         {(rows.length > 0 || roomLink || entry.sound) && (

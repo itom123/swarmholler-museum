@@ -1,17 +1,20 @@
-import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type MouseEvent } from 'react'
 import { GlassButton } from '@/components/liquid-glass'
-import { A } from '@/app/router'
+import { openOver, type Over } from '@/app/over'
+import { A, navigate } from '@/app/router'
 import { modelAt, useCatalogue, type Entry, type RoomEntry } from '@/museum/catalogue'
 import { pickedWork, roomOptions, titlesOf, versions, type Visit } from '@/museum/rooms'
 import { addressOf } from '@/museum/words'
+import { glassStarted } from './glass-start'
 import { GlassStrip } from './GlassStrip'
+import { ArrowLeftIcon, ArrowRightIcon } from './icons'
 import { Meter, Panel } from './kit'
 import { MoreMenu } from './MoreMenu'
 import { ExpandIcon, ShrinkIcon, WholeRoomIcon } from './museum-icons'
 import { SOFT } from './tones'
 
 type Viewer = {
-  show: (version: { place: string; address: string; touch?: string }, onProgress: (share: number) => void) => Promise<void>
+  show: (version: { place: string; address: string; touch?: string }, onProgress: (share: number) => void) => Promise<number>
   look: (title: string) => boolean
   whole: () => void
   step: (by: number) => void
@@ -21,7 +24,8 @@ type Viewer = {
 type Watch = { onPick: (title: string | null) => void; onMove: (isWhole: boolean) => void }
 
 const VIEWER = '/viewer/room.js'
-const MOST_AT_ONCE = 64 * 1048576
+const MOST_AT_ONCE = (matchMedia('(pointer: coarse)').matches ? 16 : 64) * 1048576
+const CAN_FILL = document.fullscreenEnabled || 'showPopover' in HTMLElement.prototype
 const NEAR = '400px'
 const megabytes = (size: number) => `${(size / 1048576).toFixed(1)} MB`
 const motion = () => matchMedia('(prefers-reduced-motion: reduce)').matches ? 'instant' : 'smooth'
@@ -65,6 +69,7 @@ export function Room({ entry, visit, onVisit }: Props) {
   const stage = useRef<HTMLDivElement>(null)
   const host = useRef<HTMLDivElement>(null)
   const viewer = useRef<Promise<Viewer> | null>(null)
+  const over = useRef<Over | null>(null)
   const [version, setVersion] = useState<{ visit?: Visit; name: string }>()
   const [near, setNear] = useState(false)
   const [confirmed, confirm] = useState('')
@@ -75,6 +80,7 @@ export function Room({ entry, visit, onVisit }: Props) {
   const [picked, setPicked] = useState<string | null>(null)
   const [isWhole, setWhole] = useState(true)
   const [isFull, setFull] = useState(false)
+  const [count, setCount] = useState(0)
   const model = choices.find((one) => version?.visit === visit && one.name === version?.name) ?? choices[0]
   const address = modelAt(entry, model, place.folder)
   const key = `${place.id}/${address}`
@@ -106,14 +112,19 @@ export function Room({ entry, visit, onVisit }: Props) {
     if (!wanted) return
     const load = async () => {
       const node = host.current!
+      await glassStarted
+      await new Promise((settled) => setTimeout(settled))
+      if (!current) return
       await Promise.allSettled(node.getAnimations().map((animation) => animation.finished))
       if (!current) return
       const watch: Watch = { onPick: setPicked, onMove: setWhole }
       viewer.current ??= import(/* @vite-ignore */ VIEWER).then((part: { open: (host: HTMLElement, watch: Watch) => Viewer }) => part.open(node, watch))
       const room = await viewer.current.catch((error) => { viewer.current = null; throw error })
       if (!current) return
-      await room.show({ place: place.id, address, touch: measured }, (part) => { if (current) setShare(part) })
-      if (current) setReady(key)
+      const works = await room.show({ place: place.id, address, touch: measured }, (part) => { if (current) setShare(part) })
+      if (!current) return
+      setCount(works)
+      setReady(key)
     }
     void load().catch(() => { if (current) setFailed(true) })
     return () => { current = false }
@@ -134,16 +145,17 @@ export function Room({ entry, visit, onVisit }: Props) {
   }, [shown, visit, place, catalogue])
 
   useEffect(() => () => {
+    over.current?.drop()
     void viewer.current?.then((room) => room.close(), () => {})
     viewer.current = null
   }, [])
 
+  const fill = (isWide: boolean) => {
+    setFull(isWide)
+    void viewer.current?.then((room) => room.setFull(isWide), () => {})
+  }
   useEffect(() => {
-    const changed = () => {
-      const isOurs = document.fullscreenElement === stage.current
-      setFull(isOurs)
-      void viewer.current?.then((room) => room.setFull(isOurs), () => {})
-    }
+    const changed = () => fill(document.fullscreenElement === stage.current)
     document.addEventListener('fullscreenchange', changed)
     return () => document.removeEventListener('fullscreenchange', changed)
   }, [])
@@ -154,13 +166,31 @@ export function Room({ entry, visit, onVisit }: Props) {
     setPicked(null)
     tell((room) => room.whole())
   }
-  const toggleFull = () => void (isFull ? document.exitFullscreen() : stage.current!.requestFullscreen()).catch(() => {})
+  const toggleFull = () => {
+    const node = stage.current!
+    if (document.fullscreenEnabled) return void (isFull ? document.exitFullscreen() : node.requestFullscreen()).catch(() => {})
+    if (over.current) return over.current.close()
+    node.setAttribute('popover', 'manual')
+    node.showPopover()
+    fill(true)
+    over.current = openOver(() => {
+      over.current = null
+      node.removeAttribute('popover')
+      fill(false)
+    })
+  }
   const onKeyDown = (event: KeyboardEvent) => {
+    if (event.key === 'Escape' && over.current) return over.current.close()
     if (!shown || (event.target !== event.currentTarget && !(event.target instanceof HTMLCanvasElement))) return
     if (event.key === 'ArrowRight' || event.key === 'ArrowLeft') tell((room) => room.step(event.key === 'ArrowRight' ? 1 : -1))
     else if (event.key === 'Home' || event.key === 'Escape') whole()
     else return
     event.preventDefault()
+  }
+  const leave = (event: MouseEvent, next: Entry) => {
+    if (!over.current) return
+    event.preventDefault()
+    over.current.close(() => navigate(addressOf(next)))
   }
   const found = picked ? pickedWork(catalogue.linked(entry.id, 'work'), place, picked, visit?.work) : undefined
   const label = found ? [found.number, found.entry.title].filter(Boolean).join(' ') : picked
@@ -188,12 +218,18 @@ export function Room({ entry, visit, onVisit }: Props) {
         <div ref={host} className="room__view" data-shown={shown ? 'full' : undefined} inert={!shown} />
         <div className="room__label" aria-live="polite">
           {shown && label && (found
-            ? <GlassButton asChild size="md"><A to={addressOf(found.entry)} title={label}><span>{label}</span></A></GlassButton>
+            ? <GlassButton asChild size="md"><A to={addressOf(found.entry)} title={label} onClick={(event) => leave(event, found.entry)}><span>{label}</span></A></GlassButton>
             : <span className="room__name" title={label}><span>{label}</span></span>)}
         </div>
+        {shown && count > 0 && (
+          <div className="room__steps">
+            <GlassButton size="md" className="w-10 !px-0" aria-label="Previous work" title="Previous work" onClick={() => tell((room) => room.step(-1))}><ArrowLeftIcon /></GlassButton>
+            <GlassButton size="md" className="w-10 !px-0" aria-label="Next work" title="Next work" onClick={() => tell((room) => room.step(1))}><ArrowRightIcon /></GlassButton>
+          </div>
+        )}
         <div className="room__tools">
           {shown && (!isWhole || picked) && <GlassButton size="md" className="w-10 !px-0" aria-label="Whole room" title="Whole room" onClick={whole}><WholeRoomIcon /></GlassButton>}
-          {document.fullscreenEnabled && (
+          {CAN_FILL && (
             <GlassButton size="md" className="w-10 !px-0" aria-label={isFull ? 'Leave full screen' : 'Full screen'} title={isFull ? 'Leave full screen' : 'Full screen'} onClick={toggleFull}>
               {isFull ? <ShrinkIcon /> : <ExpandIcon />}
             </GlassButton>

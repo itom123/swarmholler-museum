@@ -196,7 +196,7 @@ export function listenGlobe() {
     let [best, least] = [-1, Infinity]
     for (const mark of globe.marks) {
       const gap = Math.hypot(mark.x - x, mark.y - y) - mark.r
-      if (gap >= 9 || gap + mark.r / 2 >= least) continue
+      if (gap >= (event.pointerType === 'touch' ? 22 : 9) || gap + mark.r / 2 >= least) continue
       least = gap + mark.r / 2
       best = mark.country
     }

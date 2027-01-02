@@ -60,6 +60,15 @@ If a scan is already on the same disk, use a hard link and not a copy. The file 
 
 - **The walk** goes through the findings one by one. **Play** shows the releases year by year.
 - **The reader** shows a scan page by page with small pictures of all pages. The arrow keys turn the page, and `+`, `-` and `0` change the size.
+- **The history:** an open file and an open scan are one step each. Thus Back closes the scan, then the file. Close does the same and leaves no dead step (`back` in `state.ts`).
+- **On a phone** (`isPhone` in `dom.ts`, 860 pixels or less, or a phone on its side):
+  - The search and the number of files stay at the top. The number goes to the list.
+  - A file covers the page. A tag in it closes it first, because the result is on the page below.
+  - The list shows 20 files at a time with two arrows. A long list that moves inside the page holds the finger.
+  - The reader has its controls at the bottom. Two fingers or two taps change the size, and the small pictures cover the scan until you select one.
+- **The figures have a second form for 620 pixels or less.** One unit is then one pixel, so the letters keep their size. `figures-narrow.ts` has the four figures with a different order, and the others take the width. A text with `data-room` becomes smaller if it does not fit. Look at all four languages.
+- **A finger on a figure shows the numbers** above the finger, also when it moves to the next bar.
+- The reader writes the address 200 ms after the last page, because Safari stops a page that changes its address more than 100 times in 30 seconds.
 - The page has its own design, which belongs to the atlas and not to the library. It follows the light or dark setting of the PC.
 
 ## How a page of a scan is drawn

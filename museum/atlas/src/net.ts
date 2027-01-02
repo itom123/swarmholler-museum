@@ -1,26 +1,38 @@
 import { C, PERIODS, T, X, perRange, sum } from './data.ts'
-import { $, HUE, aperture, el, glyph, hover, press, sv, tip } from './dom.ts'
+import { $, HUE, aperture, el, glyph, hover, press, sv, tip, wideEnough } from './dom.ts'
+import { halves, squeeze } from './figure.ts'
 import { VIEWS, cables, drawGlobe, inPeriod, ofCountry, ofTheme, pickCountry, spin } from './globe.ts'
 import { closed, drawLens, released } from './lens.ts'
 import { S, same, set, toggleAccess } from './state.ts'
 import { L, accessLines, files, fill, nameC, nameT, number } from './words.ts'
 
-const [WIDE, ROW, TOP] = [980, 27, 34]
-const [LEFT, RIGHT, LABEL, GRID] = [168, 420, 434, 652]
-const STEP = (WIDE - GRID - 8) / 10
+const TOP = 34
+const USUAL = { wide: 980, row: 27, left: 168, right: 420, bend: 120, label: 434, end: 652, dot: 632, grid: 652, under: 0, cell: 27, step: 32, font: 13 }
+function shapeFor(wide: number): typeof USUAL {
+  const [left, right] = [Math.round(wide * 0.34), Math.round(wide * 0.58)]
+  return { wide, row: 32, left, right, bend: (right - left) / 2, label: right + 6, end: wide, dot: wide - 12, grid: left, under: TOP + T.length * 32 + 24, cell: 28, step: (wide - left) / 10, font: 12 }
+}
 const INK = 'var(--ink)'
 const isPeriod = (at: number) => !!S.e && S.e[0] === 1945 + at * 5
 
 export function drawNet() {
   const svg = $<SVGSVGElement>('patch')
-  const tall = TOP + T.length * ROW + 8
-  svg.setAttribute('viewBox', `0 0 ${WIDE} ${tall}`)
+  const isNarrow = innerWidth <= wideEnough
+  const G = isNarrow ? shapeFor($('net').querySelector('.sec-head')!.clientWidth) : USUAL
+  const foot = TOP + T.length * G.row + 8
+  const tall = isNarrow ? G.under + TOP + T.length * G.cell + 8 : foot
+  svg.setAttribute('viewBox', `0 0 ${G.wide} ${tall}`)
+  const words = (x: number, y: number, text: string, room: number, more = {}) => {
+    const lines = isNarrow && text.length * 6.8 > room ? halves(text) : [text]
+    return lines.map((line, at) => sv('text', { x, y: y + 4.5 + (at - (lines.length - 1) / 2) * 13, 'font-size': lines.length > 1 ? 11.5 : G.font, 'data-room': isNarrow ? room : null, text: line, ...more }))
+  }
   const button = (name: string, isOn: boolean, run: () => void, more = {}) => ({ class: `hit${isOn ? ' sel' : ''}`, tabindex: 0, role: 'button', 'aria-label': name, 'aria-pressed': String(isOn), ...press(run), ...more })
-  const head = (x: number, text: string, anchor = 'start') => sv('text', { x, y: 18, 'font-size': 13, 'font-weight': 600, 'text-anchor': anchor, text, style: 'fill:var(--lead)' })
+  const head = (x: number, text: string, anchor = 'start') => sv('text', { x, y: 18, 'font-size': 13, 'data-room': isNarrow ? G.left - 4 : null, 'font-weight': 600, 'text-anchor': anchor, text, style: 'fill:var(--lead)' })
 
   let countries = ofCountry.map((counts, at) => ({ n: sum(counts), at })).filter(({ n }) => n).sort((a, b) => b.n - a.n).slice(0, T.length).map(({ at }) => at)
   if (S.c >= 0 && !countries.includes(S.c)) countries = [...countries.slice(0, T.length - 1), S.c]
-  const middle = (at: number) => TOP + at * ROW + ROW / 2
+  const middle = (at: number) => TOP + at * G.row + G.row / 2
+  const cellAt = (at: number) => G.under + TOP + at * G.cell + G.cell / 2
   const rowOf = new Map(countries.map((country, at) => [country, middle(at)]))
 
   const pairs = [...cables].map(([key, n]) => ({ country: key >> 6, theme: key & 63, n }))
@@ -30,7 +42,7 @@ export function drawNet() {
   const wires = sv('g', {}, ...pairs.reverse().map(({ country, theme, n }) => {
     const [from, to, hue] = [rowOf.get(country)!, middle(theme), HUE[C[country].g]]
     return sv('path', {
-      class: 'cable', 'data-c': country, 'data-t': theme, d: `M${LEFT} ${from}C${LEFT + 120} ${from} ${RIGHT - 120} ${to} ${RIGHT} ${to}`,
+      class: 'cable', 'data-c': country, 'data-t': theme, d: `M${G.left} ${from}C${G.left + G.bend} ${from} ${G.right - G.bend} ${to} ${G.right} ${to}`,
       stroke: hue ?? 'var(--soft)', 'stroke-width': (0.7 + 9 * Math.sqrt(n / mostPair)).toFixed(1), 'stroke-opacity': hue ? 0.6 : 0.26,
       onclick: () => set({ c: country, t: theme }), ...hover(() => files(n), () => [fill(L(X.net.pair), { a: nameC(country), b: nameT(theme) })]),
     })
@@ -41,39 +53,42 @@ export function drawNet() {
   const mostCountry = Math.max(1, ...countries.map((at) => sum(ofCountry[at])))
   const mostTheme = Math.max(1, ...ofTheme.map(sum))
   const mostCell = Math.max(1, ...inPeriod.flat().map(sum))
-  svg.replaceChildren(
-    head(LEFT - 14, L(X.net.country), 'end'), head(LABEL, L(X.net.theme)), head(GRID - 20, L(X.net.total), 'middle'),
+  svg.replaceChildren(...[
+    head(G.left - (isNarrow ? 4 : 14), L(X.net.country), 'end'), head(G.label, L(X.net.theme)), !isNarrow && head(G.dot, L(X.net.total), 'middle'),
     ...PERIODS.map((name, at) => sv('g', button(name, isPeriod(at), () => set({ e: same(S.e, perRange(at)) ? null : perRange(at) })),
-      sv('rect', { class: 'fr', x: GRID + at * STEP + 1, y: 4, width: STEP - 2, height: 22, rx: 2 }),
-      sv('text', { x: GRID + (at + 0.5) * STEP + (at === 9 ? 4 : 0), y: 19, 'font-size': 11, 'text-anchor': 'middle', text: `${1945 + at * 5}${at === 9 ? '–' : ''}`, style: 'font-family:var(--mono)' }))),
-    sv('line', { x1: GRID - 2, x2: GRID - 2, y1: 6, y2: tall - 8, stroke: 'var(--lead)' }),
+      sv('rect', { class: 'fr', x: G.grid + at * G.step + 1, y: G.under + (isNarrow ? 2 : 4), width: G.step - 2, height: isNarrow ? 28 : 22, rx: 2 }),
+      sv('text', { x: G.grid + (at + 0.5) * G.step + (at === 9 && !isNarrow ? 4 : 0), y: G.under + 19, 'font-size': 11, 'text-anchor': 'middle', 'data-room': isNarrow ? G.step - 3 : null, text: `${isNarrow ? `’${45 + at * 5}` : 1945 + at * 5}${at === 9 ? '–' : ''}`, style: 'font-family:var(--mono)' }))),
+    !isNarrow && sv('line', { x1: G.grid - 2, x2: G.grid - 2, y1: 6, y2: tall - 8, stroke: 'var(--lead)' }),
     wires,
     ...countries.map((at) => {
       const [y, n] = [rowOf.get(at)!, sum(ofCountry[at])]
       return sv('g', { ...button(`${nameC(at)} ${files(n)}`, S.c === at, () => pickCountry(at)), ...hover(() => files(n), () => [nameC(at), ...accessLines(ofCountry[at])]), ...lit('c', at) },
-        sv('rect', { class: 'fr', x: 1, y: y - ROW / 2 + 1, width: LEFT - 1, height: ROW - 2, rx: 2 }),
-        sv('text', { x: LEFT - 27, y: y + 4.5, 'font-size': 13, 'text-anchor': 'end', text: nameC(at) }),
-        aperture(LEFT - 10, y, 3 + 9 * Math.sqrt(n / mostCountry), ofCountry[at], S.c === at ? '#000' : HUE[C[at].g] ?? INK))
+        sv('rect', { class: 'fr', x: 1, y: y - G.row / 2 + 1, width: G.left - 1, height: G.row - 2, rx: 2 }),
+        ...words(G.left - 27, y, nameC(at), G.left - 30, { 'text-anchor': 'end' }),
+        aperture(G.left - 10, y, 3 + 9 * Math.sqrt(n / mostCountry), ofCountry[at], S.c === at ? '#000' : HUE[C[at].g] ?? INK))
     }),
     ...T.flatMap((_, at) => {
-      const [y, n] = [middle(at), sum(ofTheme[at])]
+      const [y, n, under] = [middle(at), sum(ofTheme[at]), isNarrow ? cellAt(at) + G.cell / 2 : middle(at) + G.row / 2]
       return [
         sv('g', { ...button(`${nameT(at)} ${files(n)}`, S.t === at, () => set({ t: S.t === at ? -1 : at }), n ? {} : { opacity: 0.35 }), ...hover(() => files(n), () => [nameT(at), ...accessLines(ofTheme[at])]), ...lit('t', at) },
-          sv('rect', { class: 'fr', x: RIGHT + 1, y: y - ROW / 2 + 1, width: GRID - RIGHT - 46, height: ROW - 2, rx: 2 }),
-          sv('text', { x: LABEL, y: y + 4.5, 'font-size': 13, text: nameT(at) }),
-          aperture(GRID - 20, y, 2 + 9 * Math.sqrt(n / mostTheme), ofTheme[at], S.t === at ? '#000' : 'var(--lead)')),
-        sv('line', { x1: RIGHT, x2: WIDE - 6, y1: y + ROW / 2, y2: y + ROW / 2, stroke: 'var(--rule)' }),
+          sv('rect', { class: 'fr', x: G.right + 1, y: y - G.row / 2 + 1, width: isNarrow ? G.end - G.right - 2 : G.end - G.right - 46, height: G.row - 2, rx: 2 }),
+          ...words(G.label, y, nameT(at), G.dot - 12 - G.label),
+          aperture(G.dot, y, 2 + 9 * Math.sqrt(n / mostTheme), ofTheme[at], S.t === at ? '#000' : 'var(--lead)')),
+        isNarrow && sv('g', { ...button(nameT(at), false, () => set({ t: S.t === at ? -1 : at }), n ? {} : { opacity: 0.35 }), tabindex: -1, 'aria-hidden': 'true' },
+          sv('rect', { class: 'fr', x: 0, y: cellAt(at) - G.cell / 2 + 1, width: G.grid - 2, height: G.cell - 2, rx: 2 }), ...words(0, cellAt(at), nameT(at), G.grid - 4)),
+        sv('line', { x1: isNarrow ? 0 : G.right, x2: isNarrow ? G.wide : G.wide - 6, y1: under, y2: under, stroke: 'var(--rule)' }),
       ]
     }),
     ...inPeriod.flatMap((row, theme) => row.flatMap((counts, at) => {
       const n = sum(counts)
       if (!n) return []
-      const [x, y, isOn] = [GRID + (at + 0.5) * STEP, middle(theme), S.t === theme && isPeriod(at)]
+      const [x, y, isOn] = [G.grid + (at + 0.5) * G.step, isNarrow ? cellAt(theme) : middle(theme), S.t === theme && isPeriod(at)]
       return sv('g', { ...button(`${nameT(theme)} ${PERIODS[at]} ${files(n)}`, isOn, () => set(isOn ? { t: -1, e: null } : { t: theme, e: perRange(at) })), tabindex: -1, ...hover(() => files(n), () => [fill(L(X.net.when), { a: nameT(theme), b: PERIODS[at] }), ...accessLines(counts)]) },
-        sv('rect', { class: 'fr', x: x - STEP / 2 + 1, y: y - ROW / 2 + 1, width: STEP - 2, height: ROW - 2, rx: 2 }),
-        aperture(x, y, 1.2 + 11 * Math.sqrt(n / mostCell), counts, isOn ? '#000' : 'var(--lead)'))
+        sv('rect', { class: 'fr', x: x - G.step / 2 + 1, y: y - G.cell / 2 + 1, width: G.step - 2, height: G.cell - 2, rx: 2 }),
+        aperture(x, y, 1.2 + (isNarrow ? 9 : 11) * Math.sqrt(n / mostCell), counts, isOn ? '#000' : 'var(--lead)'))
     })),
-  )
+  ].filter((part) => part !== false))
+  squeeze(svg)
 }
 
 export function drawSide() {

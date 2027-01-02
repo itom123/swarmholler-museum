@@ -1,10 +1,10 @@
 import { A, BUN, C, CF, CLS, CO, END, EY, FL, N, OFF, REL, SCAN, SCANNED, START, T, TH, TITLE, WAIT, X, about, base, idOf, late, pagesOf, rowC, rowT } from './data.ts'
-import { $, HUE, copy, el, sv } from './dom.ts'
+import { $, HUE, copy, el, isPhone, sv } from './dom.ts'
 import { spin } from './globe.ts'
 import { clearRows, ruler } from './grid.ts'
 import { openReader } from './reader.ts'
 import { drawShelf } from './shelf.ts'
-import { S, found, save, set } from './state.ts'
+import { S, back, found, save, set } from './state.ts'
 import { L, accessOf, code, hueOf, month, nameC, nameT, number, translated } from './words.ts'
 
 const BARS = '212222222122222221121223121322131222122213122312132212221213221312231212112232122132122231113222123122123221223211221132221231213212223112312131311222321122321221312212322112322211212123212321232121111323131123131321112313132113132311211313231113231311112133112331132131113123113321133121313121211331231131213113213311213131311123311321331121312113312311332111314111221411431111111224111422121124121421141122141221112214112412122114122411142112142211241211221114413111241112134111111242121142121241114212124112124211411212421112421211212141214121412121111143111341131141114113114311411113411311113141114131311141411131211412211214211232'.match(/.{6}/g)!
@@ -78,6 +78,13 @@ function related(i: number): Near[] {
 }
 
 let before: Element | null = null
+const onPage = (run: () => void) => (isPhone() ? closeCard(run) : run())
+export function cover() {
+  const isOver = !box().hidden && isPhone()
+  box().ariaModal = String(isOver)
+  document.documentElement.toggleAttribute('data-card', isOver)
+  for (const part of ['top', 'page']) $(part).inert = isOver
+}
 const box = () => $('card')
 const section = (title: string, ...children: (Node | false)[]) => el('div', { class: 'c-sec' }, el('h4', { text: title }), ...children)
 const outside = (text: string, href: string, isMain = false) => el('a', { class: isMain ? 'main' : null, href, target: '_blank', rel: 'noopener', text })
@@ -100,7 +107,7 @@ function label(i: number) {
   const { card } = X
   const [hue, title, day] = [hueOf(i), translated(i), A.releases[REL[i]]]
   const facts: [string, Node | string][] = [
-    [L(card.released), el('button', { class: 'tag', type: 'button', text: day, onclick: () => set({ day: REL[i] }, 'db') })],
+    [L(card.released), el('button', { class: 'tag', type: 'button', text: day, onclick: () => onPage(() => set({ day: REL[i] }, 'db')) })],
     [L(card.period), `${month(START[i])} – ${month(END[i])}`], [L(card.office), A.offices[OFF[i]] || '–'], [L(card.ref), BUN[i] || '–'],
   ]
   const tag = (text: string, run: () => void, more = {}) => el('button', { class: 'tag', type: 'button', text, onclick: run, ...more })
@@ -112,9 +119,9 @@ function label(i: number) {
       el('div', { title: L(card.wait) }, dial(WAIT[i]), el('div', { class: 'l-wait', text: L(card.wait) })),
       el('div', {}, ruler(i, 250), el('dl', { class: 'kv' }, ...facts.flatMap(([name, value]) => [el('dt', { text: name }), el('dd', {}, value)])))),
     el('div', { class: 'l-row' }, el('div', { class: 'tags' },
-      ...rowC(i).map((at) => tag(nameC(at), () => { set({ c: at }, 'net'); spin(C[at].lon, C[at].lat * 0.7) }, { style: HUE[C[at].g] ? `--h:${HUE[C[at].g]}` : null })),
-      ...rowT(i).map((at) => tag(nameT(at), () => set({ t: at }, 'net'))),
-      tag(A.classes[CLS[i]].split('/').slice(1).join(' / '), () => set({ cls: A.classes[CLS[i]] }, 'db'), { lang: 'ja' }))),
+      ...rowC(i).map((at) => tag(nameC(at), () => onPage(() => { set({ c: at }, 'net'); spin(C[at].lon, C[at].lat * 0.7) }), { style: HUE[C[at].g] ? `--h:${HUE[C[at].g]}` : null })),
+      ...rowT(i).map((at) => tag(nameT(at), () => onPage(() => set({ t: at }, 'net')))),
+      tag(A.classes[CLS[i]].split('/').slice(1).join(' / '), () => onPage(() => set({ cls: A.classes[CLS[i]] }, 'db')), { lang: 'ja' }))),
     el('div', { class: 'l-row' }, barcode(idOf(i))))
 }
 
@@ -154,7 +161,7 @@ export function openCard(i: number | undefined, isSame = false) {
   }
   const cite = `${L(card.archive)}, 「${TITLE[i]}」, ${BUN[i]}, ${idOf(i)}, ${A.releases[REL[i]]}`
   box().replaceChildren(...[
-    el('div', { class: 'c-bar' }, step(-1, L(ui.prev)), step(1, L(ui.next)), el('span', { class: 'sp' }), el('button', { class: 'btn', type: 'button', text: L(ui.close), onclick: closeCard })),
+    el('div', { class: 'c-bar' }, step(-1, L(ui.prev)), step(1, L(ui.next)), el('span', { class: 'sp' }), el('button', { class: 'btn', type: 'button', text: L(ui.close), onclick: () => closeCard() })),
     label(i), scanPart(i),
     el('div', { class: 'c-sec' }, el('div', { class: 'links' },
       A.jref[i] && outside(`${L(card.jacar)} ${A.jref[i]}`, `${X.sites.jacar}${A.jref[i]}`, !SCAN.has(i)),
@@ -163,22 +170,27 @@ export function openCard(i: number | undefined, isSame = false) {
     ...wordsOn(i),
   ].filter((part): part is HTMLDivElement => !!part))
   box().hidden = false
+  cover()
   if (!isSame) {
     box().scrollTop = 0
     if (wasClosed) box().querySelector<HTMLElement>('.c-bar button:last-child')!.focus({ preventScroll: true })
   }
   clearRows()
   drawShelf()
-  save()
+  save(wasClosed && !isSame)
 }
 
-export function closeCard() {
+export function shutCard() {
   box().hidden = true
+  cover()
   S.cur = -1
   S.page = 0
   clearRows()
   drawShelf()
-  save()
   if (before instanceof HTMLElement || before instanceof SVGElement) if (before.isConnected) before.focus({ preventScroll: true })
 }
 
+export function closeCard(after?: () => void) {
+  shutCard()
+  back(after)
+}
