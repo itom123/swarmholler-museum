@@ -10,7 +10,7 @@ import uuid
 from collections.abc import Iterator
 from pathlib import Path
 
-from museum import pictures
+from museum import pictures, sounds
 from museum.fields import KINDS, LINKS, Field
 from museum.library import Library, bare, is_isbn
 
@@ -189,6 +189,7 @@ class Catalogue:
             links = conn.execute("SELECT * FROM links ORDER BY from_id, place").fetchall()
             citations = [dict(row) for row in conn.execute("SELECT * FROM citations ORDER BY record_id, place")]
             shown = conn.execute("SELECT * FROM pictures ORDER BY record_id, place").fetchall()
+            heard = {row["record_id"]: {"name": row["name"], "version": row["sha256"][:10]} for row in conn.execute("SELECT * FROM sounds")}
         here = {row["id"] for row in records}
         found = self.library.find(citations)
         private = self.library.is_private([one["item_id"] for one in citations if one["item_id"] and one["id"] not in found])
@@ -208,7 +209,7 @@ class Catalogue:
             places = room_entries(available, details)
             out.append({
                 "id": row["id"], "kind": row["kind"], "title": row["title"], "details": details,
-                "createdAt": row["created_at"], "updatedAt": row["updated_at"], "pictures": pictures_of.get(row["id"], []),
+                "createdAt": row["created_at"], "updatedAt": row["updated_at"], "pictures": pictures_of.get(row["id"], []), "sound": heard.get(row["id"]),
                 "models": places[0]["models"] if places else [],
                 "rooms": places,
             })
@@ -260,6 +261,8 @@ class Catalogue:
                 self.put_citations(conn, record_id, listed(said["citations"]))
             if "pictures" in said:
                 self.put_pictures(conn, record_id, listed(said["pictures"]))
+            if "sound" in said and said["sound"] is None:
+                conn.execute("DELETE FROM sounds WHERE record_id = ?", (record_id,))
             return record_id
 
     @staticmethod
@@ -330,6 +333,25 @@ class Catalogue:
     def picture(self, picture_id: str) -> sqlite3.Row | None:
         with self.open() as conn:
             return conn.execute("SELECT p.* FROM pictures p JOIN records r ON r.id = p.record_id WHERE p.id = ? AND r.deleted_at IS NULL", (picture_id,)).fetchone()
+
+    def add_sound(self, record_id: str, name: str, body: bytes) -> None:
+        with self.open() as conn:
+            row = conn.execute("SELECT kind FROM records WHERE id = ? AND deleted_at IS NULL", (record_id,)).fetchone()
+        if not row:
+            raise Refused(404, "This record does not exist.")
+        if row["kind"] != "work":
+            raise Refused(400, "Only a work can have a sound.")
+        try:
+            made = sounds.add(self.data, body)
+        except sounds.Unreadable:
+            raise Refused(400, "Use an MP3 or FLAC sound.") from None
+        with self.change() as conn:
+            conn.execute("INSERT OR REPLACE INTO sounds(record_id, sha256, name, ending) VALUES (?, ?, ?, ?)", (record_id, made["sha256"], text(name, 250) or "sound", made["ending"]))
+            conn.execute("UPDATE records SET updated_at = max(?, updated_at + 1) WHERE id = ?", (now(), record_id))
+
+    def sound(self, record_id: str) -> sqlite3.Row | None:
+        with self.open() as conn:
+            return conn.execute("SELECT s.* FROM sounds s JOIN records r ON r.id = s.record_id WHERE s.record_id = ? AND r.deleted_at IS NULL", (record_id,)).fetchone()
 
     def shows_room(self, room: str) -> bool:
         with self.open() as conn:

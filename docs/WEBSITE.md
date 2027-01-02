@@ -12,6 +12,7 @@ museum/                  the service: Python standard library and Pillow
    catalogue.py          reads and saves records in data/museum/museum.sqlite3
    library.py            reads the public books of the library
    pictures.py           keeps the original picture and makes smaller copies
+   sounds.py             keeps the sound of a work
    server.py             the addresses below /api/v1, the page and the viewer
    frontend/             the page: React, Vite and Tailwind, built to one HTML file
       src/museum/        the catalogue in the page, the search and the words
@@ -30,6 +31,7 @@ There are four kinds: **work**, **exhibition** (also for projects), **artist** a
 - **Links:** a work has artists. An exhibition has works, artists and spaces. A work in an exhibition can have its number from the list of works.
 - **References:** each record can have books, with pages and a note.
 - An exhibition or a space can have one or more 3D rooms. Positions stay in `room.json` and `measured.json`. The catalogue does not copy them.
+- **Sound:** a work can have one sound, an MP3 or FLAC file of up to 200 MB. Select **Choose a sound** in the editor. The player is at the top of the facts on the page of the work. Nothing plays by itself. The service sends the file in parts, so a listener can go to any time at once. A script sends the file as the body of `POST /api/v1/records/<id>/sound?name=<file name>`.
 - **Dates** can be a day, a month or a year: `2026-04-05`, `2026-04`, `2026`.
 - A deleted record stays in the database. The notice after a delete has Undo.
 

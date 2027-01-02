@@ -3,13 +3,14 @@ import { GlassButton } from '@/components/liquid-glass'
 import { GlassSelect } from '@/components/liquid-glass/glass-select'
 import { navigate } from '@/app/router'
 import { toast } from '@/app/toast'
-import { addPicture, entryNow, pictureAt, Refusal, save, useCatalogue, type Entry, type Field, type Kind } from '@/museum/catalogue'
+import { addPicture, addSound, entryNow, pictureAt, Refusal, save, useCatalogue, type Entry, type Field, type Kind } from '@/museum/catalogue'
 import { addressOf, KIND } from '@/museum/words'
 import { ActionButton } from '@/ui/ActionButton'
 import { PageHead, Panel, TextArea, TextField } from '@/ui/kit'
 import { LinkPicker, ReferencePicker, type CiteDraft, type LinkDraft } from '@/ui/Pickers'
 import { PicturePicker, type PictureDraft } from '@/ui/PicturePicker'
 import { RoomPicker } from '@/ui/RoomPicker'
+import { SoundPicker, type SoundDraft } from '@/ui/SoundPicker'
 import { INK } from '@/ui/tones'
 import { NotFound } from './NotFound'
 
@@ -39,6 +40,7 @@ function Editor({ kind, entry }: { kind: Kind; entry?: Entry }) {
     Object.fromEntries(LINKED[kind].map((other) => [other, entry ? catalogue.linked(entry.id, other).map((one) => ({ to: one.entry.id, number: one.number })) : []])))
   const [cites, setCites] = useState<CiteDraft[]>(() => (entry ? catalogue.cites(entry.id) : []).map((one) => ({ ...one, key: one.id, itemId: one.item?.id, book: one.item, authors: one.authors.join(', ') })))
   const [pictures, setPictures] = useState<PictureDraft[]>(() => (entry?.pictures ?? []).map((picture) => ({ key: picture.id, id: picture.id, address: pictureAt(picture, 640), caption: picture.caption })))
+  const [sound, setSound] = useState<SoundDraft | null>(entry?.sound ?? null)
   const [refusal, setRefusal] = useState<Refusal | null>(null)
   const [version, setVersion] = useState(entry?.updatedAt)
   const [savedId, setSavedId] = useState(entry?.id ?? null)
@@ -56,6 +58,7 @@ function Editor({ kind, entry }: { kind: Kind; entry?: Entry }) {
         links: LINKED[kind].flatMap((other) => links[other] ?? []),
         citations: cites.map(({ id: known, itemId, title: named, authors, year, code, passage, note }) => ({ id: known, itemId, title: named, authors: authors.split(',').map((name) => name.trim()).filter(Boolean), year, code, passage, note })),
         pictures: pictures.filter((picture) => picture.id).map((picture) => ({ id: picture.id!, caption: picture.caption })),
+        ...(!sound && { sound: null }),
       })
       setSavedId(at)
       setVersion(entryNow(at)?.updatedAt)
@@ -65,6 +68,11 @@ function Editor({ kind, entry }: { kind: Kind; entry?: Entry }) {
         const stored = entryNow(at)
         setVersion(stored?.updatedAt)
         setPictures((now) => now.map((one) => (one.key === picture.key ? { ...one, file: undefined, id: stored?.pictures.at(-1)?.id } : one)))
+      }
+      if (sound?.file) {
+        at = await addSound(at, sound.file)
+        setVersion(entryNow(at)?.updatedAt)
+        setSound({ name: sound.name })
       }
       toast.success('Saved', { id: SAVED })
       navigate(`/${kind}/${at}`, { replace: !entry })
@@ -96,7 +104,10 @@ function Editor({ kind, entry }: { kind: Kind; entry?: Entry }) {
       <PageHead title={entry ? words.edit : words.add} />
       <Panel>
         <div className="mb-editor mb-editor--art">
-          <div className="mb-editor__cover"><PicturePicker pictures={pictures} onChange={setPictures} /></div>
+          <div className="mb-editor__cover">
+            <PicturePicker pictures={pictures} onChange={setPictures} />
+            {kind === 'work' && <SoundPicker sound={sound} onChange={setSound} />}
+          </div>
           <div className="mb-fields">
             <TextField label={NAMED.has(kind) ? 'Name' : 'Title'} name="title" value={title} onChange={setTitle} required marked error={errorOf('title')} />
             {LINKED[kind].map((other) => <LinkPicker key={other} kind={other} numbered={kind === 'exhibition' && other === 'work'} links={links[other] ?? []} onChange={(next) => setLinks((now) => ({ ...now, [other]: next }))} />)}

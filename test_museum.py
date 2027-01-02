@@ -11,7 +11,7 @@ from pathlib import Path
 
 from PIL import Image
 
-from museum import pictures
+from museum import pictures, sounds
 from museum.catalogue import Catalogue, Refused
 from museum.fields import KINDS
 from museum.library import Library
@@ -35,6 +35,10 @@ def picture(width=600, height=400, form="PNG", colour="#336699"):
     made = io.BytesIO()
     Image.new("RGB", (width, height), colour).save(made, form)
     return made.getvalue()
+
+
+FLAC = b"fLaC" + bytes(range(200))
+MP3 = b"\xff\xfb\x90\x00" + bytes(413)
 
 
 class Place(unittest.TestCase):
@@ -303,6 +307,46 @@ class Pictures(Place):
         self.assertEqual([(one["id"], one["caption"]) for one in self.record(work)["pictures"]], [(blue, "Last"), (red, "")])
 
 
+class Sounds(Place):
+    def test_a_work_has_one_sound_and_a_new_one_replaces_it(self):
+        work = self.add("work", "Foghorn")
+        self.assertIsNone(self.record(work)["sound"])
+        self.museum.add_sound(work, "first.flac", FLAC)
+        before = self.record(work)
+        self.museum.add_sound(work, "second.mp3", MP3)
+        after = self.record(work)
+        self.assertEqual((before["sound"]["name"], after["sound"]["name"]), ("first.flac", "second.mp3"))
+        self.assertNotEqual(before["sound"]["version"], after["sound"]["version"])
+        self.assertGreater(after["updatedAt"], before["updatedAt"])
+        row = self.museum.sound(work)
+        self.assertEqual(pictures.original(self.museum.data, row["sha256"], "mp3").read_bytes(), MP3)
+
+    def test_a_change_of_the_record_keeps_the_sound_until_it_is_taken_away(self):
+        work = self.add("work", "Foghorn")
+        self.museum.add_sound(work, "a.flac", FLAC)
+        self.museum.save(work, {"title": "Foghorn II", "updatedAt": self.record(work)["updatedAt"]})
+        self.assertEqual(self.record(work)["sound"]["name"], "a.flac")
+        self.museum.save(work, {"title": "Foghorn II", "updatedAt": self.record(work)["updatedAt"], "sound": None})
+        self.assertIsNone(self.record(work)["sound"])
+
+    def test_only_mp3_and_flac_are_sounds(self):
+        tag = b"ID3\x04\x00\x00\x00\x00\x01\x02" + bytes(130)
+        for body, expected in ((FLAC, "flac"), (MP3, "mp3"), (tag + MP3, "mp3"), (tag + FLAC, "flac")):
+            self.assertEqual(sounds.ending(body), expected)
+        for body in (b"", b"ID3", tag, b"\xff\xfb", b"RIFF" + bytes(40), b"\xff\xd8\xff\xe0" + bytes(40), b"\xff\xfb\xf0\x00", b"\xff\xfb\x9c\x00", b"\xff\xf1\x50\x80", picture()):
+            with self.subTest(body[:4]):
+                self.assertIsNone(sounds.ending(body))
+                self.assertEqual(self.refused(self.museum.add_sound, self.add("work", "A"), "a.mp3", body).status, 400)
+
+    def test_only_a_work_that_exists_can_have_a_sound(self):
+        self.assertEqual(self.refused(self.museum.add_sound, self.add("artist", "Ines Varga"), "a.flac", FLAC).status, 400)
+        work = self.add("work", "Foghorn")
+        self.museum.add_sound(work, "a.flac", FLAC)
+        self.museum.set_deleted(work, True)
+        self.assertIsNone(self.museum.sound(work))
+        self.assertEqual(self.refused(self.museum.add_sound, work, "a.flac", FLAC).status, 404)
+
+
 class Website(Place):
     def setUp(self):
         super().setUp()
@@ -355,6 +399,27 @@ class Website(Place):
         self.add("exhibition", "Meridian", details={"room": "quarry"})
         self.assertEqual(self.ask("GET", "/api/v1/rooms/quarry/planned.glb")[1], b"model")
         self.assertEqual(self.ask("GET", "/api/v1/rooms/quarry/room.json")[0], 404)
+
+    def test_a_sound_is_served_whole_and_in_parts(self):
+        work, size = self.add("work", "Foghorn"), len(FLAC)
+        address = f"/api/v1/sounds/{work}"
+        self.assertEqual(self.ask("GET", address)[0], 404)
+        self.assertEqual(self.ask("POST", f"/api/v1/records/{work}/sound?name=a.flac", FLAC)[0], 201)
+        status, body, headers = self.ask("GET", address)
+        self.assertEqual((status, body, headers["Content-Type"], headers["Accept-Ranges"]), (200, FLAC, "audio/flac", "bytes"))
+        for asked, first, last in (("bytes=0-", 0, size - 1), ("bytes=10-19", 10, 19), ("bytes=200-9999", 200, size - 1), ("bytes=-4", size - 4, size - 1), ("bytes=-9999", 0, size - 1)):
+            with self.subTest(asked):
+                status, body, headers = self.ask("GET", address, Range=asked)
+                self.assertEqual((status, body, headers["Content-Range"]), (206, FLAC[first:last + 1], f"bytes {first}-{last}/{size}"))
+        for asked in ("bytes=9999-", f"bytes={size}-", "bytes=-0"):
+            with self.subTest(asked):
+                status, body, headers = self.ask("GET", address, Range=asked)
+                self.assertEqual((status, body, headers["Content-Range"]), (416, b"", f"bytes */{size}"))
+        for more in ({"Range": "bytes=-"}, {"Range": "bytes=9-3"}, {"Range": "bytes=0-1,4-5"}, {"Range": "lines=0-1"}, {"Range": "bytes=0-1", "If_Range": '"old"'}):
+            with self.subTest(more):
+                self.assertEqual(self.ask("GET", address, **more)[:2], (200, FLAC))
+        status, body, headers = self.ask("HEAD", address, Range="bytes=0-1")
+        self.assertEqual((status, body, headers["Content-Length"]), (200, b"", str(size)))
 
     def test_several_room_folders_are_served_after_their_exhibition_is_added(self):
         for folder in ("main-gallery", "fire-gallery-1"):

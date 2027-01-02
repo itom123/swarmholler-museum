@@ -15,6 +15,7 @@ import { MoreMenu } from '@/ui/MoreMenu'
 import { EditIcon, WholeRoomIcon } from '@/ui/museum-icons'
 import { Room } from '@/ui/Room'
 import { Shelf, unnumbered } from '@/ui/Shelf'
+import { Sound } from '@/ui/Sound'
 import { NotFound } from './NotFound'
 
 const HERO = '(max-width: 639px) 92vw, 560px'
@@ -69,8 +70,9 @@ function Hero({ entry, rows, roomLink }: { entry: Entry; rows: [string, ReactNod
             )}
           </div>
         )}
-        {(rows.length > 0 || roomLink) && (
+        {(rows.length > 0 || roomLink || entry.sound) && (
           <div className="mb-hero__facts">
+            {entry.sound && <Sound key={entry.sound.version} entry={entry} />}
             {rows.length > 0 && <Facts rows={rows} />}
             {roomLink && <div className="mb-hero__acts"><GlassButton asChild size="md" icon={<WholeRoomIcon />} iconPosition="start"><A to={roomLink}>See it in the room</A></GlassButton></div>}
           </div>

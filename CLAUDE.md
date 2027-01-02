@@ -15,7 +15,7 @@ Swarmholler Museum: a personal archive of artworks, exhibitions, exhibition spac
 
 **This folder is live. Do not edit, commit or switch branches in `swarmholler-records`.** A file that is saved here is public in some minutes. Work in a worktree and send a pull request: `docs/AUTOMATION.md` has the steps. Only `data/` is for work in this folder, and it is never published.
 
-**State:** the 3D rooms (`rooms/`, four skills), the automation (`tools/`) and the website (`museum/`) work. The website is open on this PC only, at `http://127.0.0.1:8760`, and its catalogue has the first set, one exhibition with its works. The page of an exhibition shows its 3D room. Update this file in the same pull request that changes this. Do not describe something as working before it is.
+**State:** the 3D rooms (`rooms/`, four skills), the automation (`tools/`) and the website (`museum/`) work. The website is open on this PC only, at `http://127.0.0.1:8760`, and its catalogue has the first set, one exhibition with its works. The page of an exhibition shows its 3D room, and the page of a work plays its sound. Update this file in the same pull request that changes this. Do not describe something as working before it is.
 
 ## The owner's decisions
 

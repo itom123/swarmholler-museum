@@ -41,4 +41,11 @@ export function underline(entry: Entry, catalogue: Catalogue, besides = ''): str
   return joined([entry.details.form, place(entry.details)])
 }
 
+export function clock(seconds: number): string {
+  const whole = Math.floor(seconds)
+  const [hours, minutes] = [Math.floor(whole / 3600), Math.floor(whole / 60) % 60]
+  const tail = String(whole % 60).padStart(2, '0')
+  return hours ? `${hours}:${String(minutes).padStart(2, '0')}:${tail}` : `${minutes}:${tail}`
+}
+
 export const counted = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`

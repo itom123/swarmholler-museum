@@ -13,7 +13,7 @@ from collections.abc import Iterator
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
-from museum import home, pictures
+from museum import home, pictures, sounds
 from museum.catalogue import MODELS, ROOM, Catalogue, Refused
 from museum.library import Library
 from museum.served_page import ServedPage, pack
@@ -26,6 +26,7 @@ ENTRY = "room.js"
 KEPT = "private, max-age=31536000, immutable"
 ICON = re.sub(rb"\s*\n\s*", b"", (Path(__file__).with_name("frontend") / "src" / "favicon.svg").read_bytes())
 ID = r"([0-9a-f-]{36})"
+RANGE = re.compile(r"bytes=([0-9]{0,18})-([0-9]{0,18})")
 
 
 class Museum(ThreadingHTTPServer):
@@ -143,7 +144,7 @@ class Handler(BaseHTTPRequestHandler):
         catalogue, method = self.server.catalogue, self.command
         if method == "POST" and path == f"{API}/records":
             return self.saved(catalogue.save(None, self.asked()), 201)
-        if one := re.fullmatch(f"{API}/records/{ID}(/restore|/pictures)?", path):
+        if one := re.fullmatch(f"{API}/records/{ID}(/restore|/pictures|/sound)?", path):
             record_id, what = one.groups()
             if method == "PUT" and not what:
                 return self.saved(catalogue.save(record_id, self.asked()))
@@ -155,6 +156,9 @@ class Handler(BaseHTTPRequestHandler):
                 return self.saved(record_id)
             if method == "POST" and what == "/pictures":
                 catalogue.add_picture(record_id, query.get("name", ""), query.get("caption", ""), self.body(pictures.MOST_BYTES))
+                return self.saved(record_id, 201)
+            if method == "POST" and what == "/sound":
+                catalogue.add_sound(record_id, query.get("name", ""), self.body(sounds.MOST_BYTES))
                 return self.saved(record_id, 201)
         raise Refused(404, "Nothing here.")
 
@@ -177,6 +181,9 @@ class Handler(BaseHTTPRequestHandler):
             if row and one[2]:
                 return self.found(pictures.read(catalogue.data, row["sha256"], int(one[2])), "image/webp")
             return self.send_file(pictures.original(catalogue.data, row["sha256"], row["ending"]), row["name"], pictures.MIME[row["ending"]]) if row else self.found(None, "")
+        if one := re.fullmatch(f"{API}/sounds/{ID}", path):
+            row = catalogue.sound(one[1])
+            return self.send_file(pictures.original(catalogue.data, row["sha256"], row["ending"]), row["name"], sounds.MIME[row["ending"]], KEPT) if row else self.found(None, "")
         if one := re.fullmatch(rf"{API}/rooms/({ROOM.pattern})/([\w.-]+)", path):
             if one[2] in MODELS and catalogue.shows_room(one[1]):
                 return self.send_file(catalogue.rooms / one[1] / one[2], f"{one[1]}-{one[2]}", "application/octet-stream")
@@ -203,21 +210,43 @@ class Handler(BaseHTTPRequestHandler):
             raise Refused(404, "Nothing here.")
         self.reply(200, body, mime, Cache_Control=KEPT)
 
-    def send_file(self, path: Path, name: str, mime: str) -> None:
+    def asked_part(self, size: int) -> tuple[int, int] | None:
+        found = RANGE.fullmatch(self.headers.get("Range") or "")
+        if self.command != "GET" or "If-Range" in self.headers or not found or not any(found.groups()):
+            return None
+        first, last = found.groups()
+        if not first:
+            return max(0, size - int(last)), size - 1
+        if last and int(last) < int(first):
+            return None
+        return int(first), min(int(last or size), size - 1)
+
+    def send_file(self, path: Path, name: str, mime: str, cache: str = "no-cache") -> None:
         try:
             stream = path.open("rb")
         except OSError:
             raise Refused(404, "Nothing here.") from None
         with stream:
-            self.send_response(200)
+            size = os.fstat(stream.fileno()).st_size
+            part = self.asked_part(size)
+            first, last = part or (0, size - 1)
+            if part and first > last:
+                return self.reply(416, Content_Range=f"bytes */{size}")
+            self.send_response(206 if part else 200)
+            if part:
+                self.send_header("Content-Range", f"bytes {first}-{last}/{size}")
+            self.send_header("Accept-Ranges", "bytes")
             self.send_header("Content-Type", mime)
-            self.send_header("Content-Length", str(os.fstat(stream.fileno()).st_size))
+            self.send_header("Content-Length", str(last - first + 1))
             self.send_header("Content-Disposition", f"attachment; filename*=UTF-8''{urllib.parse.quote(name)}")
             self.send_header("X-Content-Type-Options", "nosniff")
-            self.send_header("Cache-Control", "no-cache")
+            self.send_header("Cache-Control", cache)
             self.end_headers()
-            while self.command != "HEAD" and (block := stream.read(BLOCK)):
+            stream.seek(first)
+            left = 0 if self.command == "HEAD" else last - first + 1
+            while left > 0 and (block := stream.read(min(BLOCK, left))):
                 self.wfile.write(block)
+                left -= len(block)
 
 
 def serve(port: int = PORT) -> None:

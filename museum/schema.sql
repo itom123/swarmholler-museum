@@ -50,3 +50,10 @@ CREATE TABLE IF NOT EXISTS pictures (
 );
 
 CREATE INDEX IF NOT EXISTS pictures_record ON pictures(record_id, place);
+
+CREATE TABLE IF NOT EXISTS sounds (
+  record_id TEXT PRIMARY KEY REFERENCES records(id),
+  sha256    TEXT NOT NULL CHECK (length(sha256) = 64),
+  name      TEXT NOT NULL,
+  ending    TEXT NOT NULL
+);

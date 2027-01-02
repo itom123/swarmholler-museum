@@ -54,3 +54,18 @@ export const ShrinkIcon = (p: SVGProps<SVGSVGElement>) => (
     <path d="M19 10h-5V5M5 14h5v5M14 10l5.5-5.5M10 14l-5.5 5.5" />
   </svg>
 )
+export const SoundIcon = (p: SVGProps<SVGSVGElement>) => (
+  <svg {...base(p)}>
+    <path d="M4 10v4M8 6.5v11M12 9v6M16 4.5v15M20 10v4" />
+  </svg>
+)
+export const PlayIcon = (p: SVGProps<SVGSVGElement>) => (
+  <svg {...base(p)}>
+    <path d="M8 5.5v13l10.5-6.5L8 5.5Z" fill="currentColor" />
+  </svg>
+)
+export const PauseIcon = (p: SVGProps<SVGSVGElement>) => (
+  <svg {...base(p)} strokeWidth={3.5}>
+    <path d="M8.5 6.5v11M15.5 6.5v11" />
+  </svg>
+)
