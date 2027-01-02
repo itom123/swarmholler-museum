@@ -22,7 +22,7 @@ const NAMED = new Set<Kind>(['artist', 'space'])
 export function EditorPage({ id, kind }: { id?: string; kind?: Kind }) {
   const catalogue = useCatalogue()!
   const entry = id ? catalogue.get(id) : undefined
-  if (id && !entry) return <NotFound />
+  if (!catalogue.edits || id && !entry) return <NotFound />
   return <Editor kind={entry?.kind ?? kind!} entry={entry} />
 }
 

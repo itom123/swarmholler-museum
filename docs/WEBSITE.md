@@ -2,7 +2,7 @@
 
 The website of the museum shows and edits the catalogue. It has the design of The Library of Babel, and it links to the books there.
 
-It is open on this PC only: `http://127.0.0.1:8760`. The service refuses each request that comes through a different address. The owner decides later who can see it from outside.
+On this PC it is at `http://127.0.0.1:8760`, and everybody at this PC can edit. From outside, it is for the members of the library: see [Who can see it](#who-can-see-it).
 
 ## Parts
 
@@ -13,6 +13,7 @@ museum/                  the service: Python standard library and Pillow
    library.py            reads the public books of the library
    pictures.py           keeps the original picture and makes smaller copies
    sounds.py             keeps the sound of a work
+   members.py            asks the library who a visitor is
    server.py             the addresses below /api/v1, the page and the viewer
    frontend/             the page: React, Vite and Tailwind, built to one HTML file
       src/museum/        the catalogue in the page, the search and the words
@@ -22,6 +23,36 @@ museum/                  the service: Python standard library and Pillow
 ```
 
 The page loads the full catalogue once and searches it while you type. The service sends it again only if it changed.
+
+## Who can see it
+
+The owner decided on 2 January 2027: the members of the library can look and listen, and only the owner edits.
+
+| Visitor | Can do |
+| --- | --- |
+| At this PC, `http://127.0.0.1:8760` | All, without an account. Scripts use this address |
+| Outside, not signed in | Opens the sign-in page. All data gives `401` |
+| Outside, a member of the library | Sees the records, pictures, sounds and rooms. Each change gives `403`, and the page has no edit buttons |
+| Outside, the administrator of the library | All, as at this PC |
+
+**The accounts stay in the library.** `members.py` is an ordinary client of its sign-in, at `http://127.0.0.1:8750`:
+
+- It gives the library the address of the visitor in `CF-Connecting-IP`. The library then asks for its Cloudflare check (Turnstile), as on its own page. Do not remove this header: without it the library thinks that the request comes from this PC, and does not ask for the check.
+- A correct password is not sufficient. The library must say `libraryAccess: granted`.
+- The cookie `__Host-museum_session` has a session of the library that is only for the museum. The museum keeps no account, no password and no list of sessions.
+- For each request the museum asks the library again who the visitor is, and remembers the answer for 60 seconds. A member who leaves the library loses the museum after that time. The library sees a visit to the museum as a visit of this member.
+- After 10 tries from one address or 30 tries for one name, the sign-in stops for 15 minutes.
+- If the library is offline, nobody gets in from outside. This PC stays open.
+
+**How the service knows where a request comes from.** A request is from this PC only if its `Host` is the loopback address and it has no header from Cloudflare. A request from outside must have the name of the museum as its `Host` and the address of the visitor from Cloudflare. All others get `403`. Thus the tunnel entry must not change the `Host`.
+
+The tunnel uses one connection for many visitors. For this reason the service closes the connection if it did not read the full request. Otherwise the rest could count as a second request, from this PC. `test_a_request_cannot_hide_a_second_one` checks this.
+
+Only the owner can open the original file of a picture, because a photograph can have the place and the camera in it. Members get the smaller copies, without these facts.
+
+**The address** is `museum.a-v-a-n-t-g-a-r-d-e.com` (`MUSEUM_ADDRESS`). It needs one entry in the Cloudflare Tunnel of the library: this name, to `http://127.0.0.1:8760`. Leave the other entries, the token and the service as they are. `MUSEUM_LIBRARY_SERVICE` changes where the library's service is.
+
+Cloudflare refuses a request of more than 100 MB. Send a larger sound from this PC.
 
 ## Records
 

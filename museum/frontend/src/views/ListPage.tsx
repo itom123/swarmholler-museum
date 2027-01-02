@@ -46,7 +46,7 @@ export function ListPage({ kind }: { kind: Kind }) {
     return search(catalogue, sorted(ofType, sort, dateField), typed)
   }, [catalogue, all, type, typeField, sort, dateField, typed])
   const paged = usePaged(found, `${typed} ${type} ${sort}`, PAGE[kind])
-  const add = <GlassButton size="lg" icon={<PlusIcon />} iconPosition="start" onClick={() => navigate(`/new/${kind}`)}>{words.add}</GlassButton>
+  const add = catalogue.edits && <GlassButton size="lg" icon={<PlusIcon />} iconPosition="start" onClick={() => navigate(`/new/${kind}`)}>{words.add}</GlassButton>
   const valueOf = (entry: Entry) => {
     const n = catalogue.linked(entry.id, kind === 'artist' ? 'work' : 'exhibition').length
     return n > 0 && (kind === 'artist' ? counted(n, 'work', 'works') : counted(n, 'exhibition', 'exhibitions'))

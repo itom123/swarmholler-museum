@@ -2,11 +2,12 @@ import { Activity, useEffect, useRef, type ReactNode } from 'react'
 import { GlassButton, GlassLayer } from '@/components/liquid-glass'
 import { GlassToaster } from '@/components/liquid-glass/glass-toast'
 import { T } from '@/library/copy'
-import { load, useCatalogue, useFailure, type Kind } from '@/museum/catalogue'
+import { load, signOut, useCatalogue, useFailure, useIsClosed, type Kind } from '@/museum/catalogue'
 import { KIND } from '@/museum/words'
 import { LocalIcon, OfflineIcon, PersonIcon, SearchIcon } from '@/ui/icons'
 import { Empty } from '@/ui/kit'
 import { LensTabs, type LensTab } from '@/ui/LensTabs'
+import { MoreMenu } from '@/ui/MoreMenu'
 import { ExhibitionIcon, FrameIcon, SpaceIcon } from '@/ui/museum-icons'
 import { SourceOrb } from '@/ui/SourceOrb'
 import { EditorPage } from '@/views/EditorPage'
@@ -14,6 +15,7 @@ import { ListPage } from '@/views/ListPage'
 import { NotFound } from '@/views/NotFound'
 import { RecordPage } from '@/views/RecordPage'
 import { SearchPage } from '@/views/SearchPage'
+import { SignIn } from '@/views/SignIn'
 import { focusSearch, moveByRow, wantsSearch } from './keys'
 import { A, navigate, useRoute, type Route } from './router'
 import { toast } from './toast'
@@ -57,6 +59,7 @@ export function Shell() {
   const route = useRoute()
   const catalogue = useCatalogue()
   const failure = useFailure()
+  const isClosed = useIsClosed()
   const place = placeOf(route)
   const address = route.path + (route.query.size ? `?${route.query}` : '')
   const last = useRef<Addresses>(HOME)
@@ -90,7 +93,7 @@ export function Shell() {
     <>
       <a className="skip" href="#main">{T.skip}</a>
       <div className="page-band">
-        <Header place={from.current ?? shown} here={place} addresses={last.current} library={catalogue?.library ?? ''} />
+        <Header place={from.current ?? shown} here={place} addresses={last.current} library={catalogue?.library ?? ''} isClosed={isClosed} isSignedIn={!!catalogue?.signedIn} />
       </div>
       <div id="main" className="content" ref={content} tabIndex={-1} onKeyDown={moveByRow}>
         {catalogue ? (
@@ -99,14 +102,14 @@ export function Shell() {
             {KINDS.map((kind) => <Kept key={kind} show={place === kind}><Page><ListPage kind={kind} /></Page></Kept>)}
             {!place && <Page><View route={route} /></Page>}
           </>
-        ) : failure && <Page><Empty icon={<OfflineIcon className="size-6" />} title={failure} action={<GlassButton size="md" onClick={() => void load()}>Try again</GlassButton>} /></Page>}
+        ) : isClosed ? <Page><SignIn /></Page> : failure && <Page><Empty icon={<OfflineIcon className="size-6" />} title={failure} action={<GlassButton size="md" onClick={() => void load()}>Try again</GlassButton>} /></Page>}
       </div>
       <GlassToaster toaster={toast} side="bottom" align="end" gather={!matchMedia('(pointer: coarse)').matches} />
     </>
   )
 }
 
-function Header({ place, here, addresses, library }: { place: Place; here: Place | null; addresses: Addresses; library: string }) {
+function Header({ place, here, addresses, library, isClosed, isSignedIn }: { place: Place; here: Place | null; addresses: Addresses; library: string; isClosed: boolean; isSignedIn: boolean }) {
   const tabs = PLACES.map((tab) => ({ ...tab, to: tab.value === here ? HOME[tab.value] : addresses[tab.value] }))
   return (
     <header className="gh col" role="banner">
@@ -114,12 +117,22 @@ function Header({ place, here, addresses, library }: { place: Place; here: Place
         <span className="idx">261230</span>{' '}
         <span className="gh__brand-text">Swarmholler Museum</span>
       </A>
-      <nav className="gh__nav" aria-label="Main" data-tabs={tabs.length} data-glass-host="">
-        <GlassLayer swell={false} />
-        <LensTabs label="Main" value={place} tabs={tabs} className="lens-tabs--places" />
-      </nav>
+      {!isClosed && (
+        <nav className="gh__nav" aria-label="Main" data-tabs={tabs.length} data-glass-host="">
+          <GlassLayer swell={false} />
+          <LensTabs label="Main" value={place} tabs={tabs} className="lens-tabs--places" />
+        </nav>
+      )}
       <div className="gh__end">
-        {library && (
+        {isSignedIn ? (
+          <MoreMenu
+            label="Library and account"
+            entries={[
+              ...(library ? [{ label: 'The Library of Babel', onSelect: () => location.assign(library) }] : []),
+              { label: 'Sign out', onSelect: () => void signOut().catch((error: Error) => toast.error(error.message)) },
+            ]}
+          />
+        ) : library && (
           <GlassButton asChild size="md" className="gh__account gh__library">
             <a href={library} title="The Library of Babel">
               <SourceOrb tone="local" icon={LocalIcon} />

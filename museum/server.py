@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import contextlib
 import hashlib
+import ipaddress
 import json
 import logging
 import os
@@ -15,12 +16,19 @@ from pathlib import Path
 
 from museum import home, pictures, sounds
 from museum.catalogue import MODELS, ROOM, Catalogue, Refused
-from museum.library import Library
+from museum.library import ORIGIN, Library
+from museum.members import Members
 from museum.served_page import ServedPage, pack
 
 HOST, PORT = "127.0.0.1", int(os.environ.get("MUSEUM_PORT", "8760"))
+ADDRESS = os.environ.get("MUSEUM_ADDRESS", "museum.a-v-a-n-t-g-a-r-d-e.com").lower()
 API = "/api/v1"
-MOST_JSON = 8 * 1024 * 1024
+SIGN_IN, SIGN_OUT = f"{API}/sign-in", f"{API}/sign-out"
+SESSION, SESSION_SECONDS = "__Host-museum_session", 30 * 86400
+KEPT_SESSION = re.compile(rf"(?:^|;)\s*{SESSION}=([\w-]+)", re.ASCII)
+EDGE = ("CF-Connecting-IP", "CF-Ray", "X-Forwarded-For")
+OUTSIDE = {"Strict-Transport-Security": "max-age=31536000", "Content-Security-Policy": "frame-ancestors 'none'", "X-Robots-Tag": "noindex, nofollow"}
+MOST_JSON, MOST_SIGN_IN = 8 * 1024 * 1024, 16 * 1024
 BLOCK = 1024 * 1024
 ENTRY = "room.js"
 KEPT = "private, max-age=31536000, immutable"
@@ -33,9 +41,11 @@ class Museum(ThreadingHTTPServer):
     daemon_threads = True
     allow_reuse_address = os.name != "nt"
 
-    def __init__(self, port: int, catalogue: Catalogue, page: Path, viewer: Path) -> None:
+    def __init__(self, port: int, catalogue: Catalogue, page: Path, viewer: Path, members: Members | None = None, address: str = ADDRESS) -> None:
         super().__init__((HOST, port), Handler)
         self.catalogue = catalogue
+        self.members = members or Members()
+        self.address = address
         self.page = page
         self.served = ServedPage()
         self.viewer = viewer
@@ -59,10 +69,20 @@ class Handler(BaseHTTPRequestHandler):
     server_version = "SwarmhollerMuseum"
     sys_version = ""
     protocol_version = "HTTP/1.1"
-    timeout = 60
+    timeout = 120
+    visitor = ""
+    edits = False
+    unread = False
 
     def log_message(self, *_: object) -> None:
         pass
+
+    def end_headers(self) -> None:
+        for name, value in OUTSIDE.items() if self.visitor else ():
+            self.send_header(name, value)
+        if self.unread:
+            self.send_header("Connection", "close")
+        super().end_headers()
 
     def reply(self, status: int, body: bytes = b"", mime: str = "application/json; charset=utf-8", **headers: str) -> None:
         self.send_response(status)
@@ -98,36 +118,51 @@ class Handler(BaseHTTPRequestHandler):
         self.unread = False
         return body
 
-    def asked(self) -> dict:
+    def asked(self, most: int = MOST_JSON) -> dict:
         try:
-            value = json.loads(self.body(MOST_JSON) or b"{}")
+            value = json.loads(self.body(most) or b"{}")
         except ValueError:
             value = None
         if not isinstance(value, dict):
             raise Refused(400, "Expected a JSON object.")
         return value
 
-    def is_here(self) -> bool:
+    def comes_from(self) -> str:
+        host, address = self.headers.get("Host", "").lower(), self.headers.get("CF-Connecting-IP")
         port = self.server.server_address[1]
-        return self.headers.get("Host", "") in (f"127.0.0.1:{port}", f"localhost:{port}") and not self.headers.get("CF-Connecting-IP")
+        if host in (f"127.0.0.1:{port}", f"localhost:{port}") and not any(name in self.headers for name in EDGE):
+            return ""
+        if address and host == self.server.address:
+            with contextlib.suppress(ValueError):
+                return str(ipaddress.ip_address(address))
+        raise Refused(403, "The museum is not open at this address.")
+
+    def token(self) -> str:
+        kept = KEPT_SESSION.search(self.headers.get("Cookie") or "")
+        return kept[1] if kept else ""
+
+    def keep(self, token: str) -> str:
+        return f"{SESSION}={token}; Path=/; Max-Age={SESSION_SECONDS if token else 0}; Secure; HttpOnly; SameSite=Lax"
 
     def serve(self) -> None:
-        self.unread = bool(self.headers.get("Content-Length") or self.headers.get("Transfer-Encoding"))
-        address = urllib.parse.urlsplit(self.path)
-        query = dict(urllib.parse.parse_qsl(address.query))
+        self.unread = self.headers.get("Content-Length", "0") != "0" or "Transfer-Encoding" in self.headers
+        self.visitor, self.edits = "", False
         try:
-            if not self.is_here():
-                raise Refused(403, "The museum is open on this computer only.")
+            if "Transfer-Encoding" in self.headers:
+                raise Refused(411, "Say the length of the content.")
+            self.visitor = self.comes_from()
+            if self.visitor and self.headers.get("X-Forwarded-Proto", "").lower() == "http":
+                return self.reply(308, Location=f"https://{self.server.address}/{self.path.lstrip('/')}")
             if self.command not in ("GET", "HEAD") and self.headers.get("X-Museum") != "1":
                 raise Refused(403, "This change did not come from the page of the museum.")
-            self.route(address.path, query)
+            path, _, query = self.path.partition("?")
+            self.route(path, dict(urllib.parse.parse_qsl(query)))
         except Refused as error:
-            self.close_connection = self.close_connection or self.unread
             self.reply(error.status, json.dumps({"error": error.message, "field": error.field}).encode("utf-8"))
         except (ConnectionError, TimeoutError):
             self.close_connection = True
         except Exception:
-            logging.getLogger("museum").error("%s %s\n%s", self.command, address.path, traceback.format_exc())
+            logging.getLogger("museum").error("%s %s\n%s", self.command, self.path.partition("?")[0], traceback.format_exc())
             self.close_connection = True
             with contextlib.suppress(OSError):
                 self.reply(500, b'{"error":"Something went wrong. Try again.","field":""}')
@@ -135,10 +170,39 @@ class Handler(BaseHTTPRequestHandler):
     do_GET = do_HEAD = do_POST = do_PUT = do_DELETE = serve
 
     def route(self, path: str, query: dict) -> None:
-        if self.command in ("GET", "HEAD"):
+        reads = self.command in ("GET", "HEAD")
+        if self.visitor and path in (SIGN_IN, SIGN_OUT):
+            return self.sign(path)
+        if not self.visitor:
+            self.edits = True
+        elif not reads or path.startswith(("/api/", "/viewer/")):
+            member = self.server.members.who(self.token(), self.visitor)
+            if not member:
+                raise Refused(401, "Sign in to continue.")
+            self.edits = member.edits
+        if reads:
             return self.show(path, query)
+        if not self.edits:
+            raise Refused(403, "Only the owner can change the catalogue.")
         with self.server.change():
             self.write(path, query)
+
+    def sign(self, path: str) -> None:
+        members = self.server.members
+        if path == SIGN_IN and self.command == "GET":
+            return self.reply(200, json.dumps({"check": members.site_key(self.visitor), "library": ORIGIN}).encode("utf-8"))
+        if path == SIGN_IN and self.command == "POST":
+            said = self.asked(MOST_SIGN_IN)
+            token = members.enter(*(str(said.get(name) or "") for name in ("name", "password", "check")), self.visitor)
+            return self.reply(200, b"{}", Set_Cookie=self.keep(token))
+        if path == SIGN_OUT and self.command == "POST":
+            members.leave(self.token(), self.visitor)
+            return self.reply(200, b"{}", Set_Cookie=self.keep(""), Clear_Site_Data='"cache"')
+        raise Refused(404, "Nothing here.")
+
+    def state(self) -> dict:
+        state = self.server.catalogue.state()
+        return {**state, "rooms": state["rooms"] if self.edits else [], "edits": self.edits, "signedIn": bool(self.visitor)}
 
     def write(self, path: str, query: dict) -> None:
         catalogue, method = self.server.catalogue, self.command
@@ -163,20 +227,22 @@ class Handler(BaseHTTPRequestHandler):
         raise Refused(404, "Nothing here.")
 
     def saved(self, record_id: str, status: int = 200) -> None:
-        self.say({"id": record_id, "state": self.server.catalogue.state()}, status)
+        self.say({"id": record_id, "state": self.state()}, status)
 
     def show(self, path: str, query: dict) -> None:
         catalogue = self.server.catalogue
         if path == f"{API}/health":
             return self.say({"ok": True, "changing": self.server.changing, "release": os.environ.get("MUSEUM_RELEASE", "")})
         if path == f"{API}/state":
-            return self.say(catalogue.state())
+            return self.say(self.state())
         if path == f"{API}/library":
             return self.say({"items": catalogue.library.search(query.get("q", "")[:200])})
         if one := re.fullmatch(rf"{API}/library/([\w-]{{1,80}})/cover/(\d{{1,4}})", path):
             cover = catalogue.library.cover(one[1], int(one[2]))
             return self.found(cover, "image/webp")
         if one := re.fullmatch(rf"{API}/pictures/{ID}(?:/(\d{{1,4}}))?", path):
+            if not one[2] and not self.edits:
+                raise Refused(403, "Only the owner can open the original file.")
             row = catalogue.picture(one[1])
             if row and one[2]:
                 return self.found(pictures.read(catalogue.data, row["sha256"], int(one[2])), "image/webp")
@@ -221,7 +287,7 @@ class Handler(BaseHTTPRequestHandler):
             return None
         return int(first), min(int(last or size), size - 1)
 
-    def send_file(self, path: Path, name: str, mime: str, cache: str = "no-cache") -> None:
+    def send_file(self, path: Path, name: str, mime: str, cache: str = "private, no-cache") -> None:
         try:
             stream = path.open("rb")
         except OSError:

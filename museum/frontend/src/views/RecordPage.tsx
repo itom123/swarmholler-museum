@@ -173,7 +173,7 @@ export function RecordPage({ kind, id }: { kind: Kind; id: string }) {
       <PageHead
         title={entry.title}
         byline={kind === 'work' && artists.length > 0 && <Names items={artists} />}
-        aside={(
+        aside={catalogue.edits && (
           <div className="panel__actions">
             <GlassButton size="lg" icon={<EditIcon />} iconPosition="start" onClick={() => navigate(`/edit/${id}`)}>Edit</GlassButton>
             <MoreMenu label={`More for ${entry.title}`} entries={[{ label: 'Delete', destructive: true, onSelect: () => setAsks(true) }]} />

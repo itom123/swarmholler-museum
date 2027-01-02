@@ -24,7 +24,7 @@ export type Entry = {
 export type Link = { from: string; to: string; number: string }
 export type Citation = { id: string; record: string; title: string; authors: string[]; year: string; code: string; passage: string; note: string; hidden: boolean; item: LibraryBook | null }
 type RecordData = Omit<Entry, 'details' | 'roomList'> & { details: Record<string, string | RoomRow[]> }
-type State = { fields: Record<Kind, Field[]>; records: RecordData[]; links: Link[]; citations: Citation[]; library: string; rooms: string[] }
+type State = { fields: Record<Kind, Field[]>; records: RecordData[]; links: Link[]; citations: Citation[]; library: string; rooms: string[]; edits: boolean; signedIn: boolean }
 export type Linked = { entry: Entry; number: string }
 
 export type Catalogue = Omit<State, 'records'> & {
@@ -47,6 +47,7 @@ export class Refusal extends Error {
 const API = '/api/v1'
 let catalogue: Catalogue | null = null
 let failure = ''
+let isClosed = false
 let seen = ''
 const listeners = new Set<() => void>()
 const tell = () => listeners.forEach((listener) => listener())
@@ -101,10 +102,19 @@ function indexed(state: State): Catalogue {
 function take(state: State) {
   const now = JSON.stringify(state)
   failure = ''
+  isClosed = false
   if (now !== seen) {
     seen = now
     catalogue = indexed(state)
   }
+  tell()
+}
+
+function close() {
+  isClosed = true
+  catalogue = null
+  seen = ''
+  failure = ''
   tell()
 }
 
@@ -116,13 +126,14 @@ async function ask<T>(path: string, options: RequestInit = {}): Promise<T> {
     throw new Refusal('The museum service is offline.')
   }
   const said = await answer.json().catch(() => ({}))
+  if (answer.status === 401) close()
   if (!answer.ok) throw new Refusal(said.error || 'Something went wrong. Try again.', said.field)
   return said
 }
 
 export async function load() {
   try { take(await ask<State>('/state')) } catch (error) {
-    failure = (error as Refusal).message
+    if (!isClosed) failure = (error as Refusal).message
     tell()
   }
 }
@@ -151,10 +162,21 @@ export const addPicture = (id: string, file: File, caption: string) => change(`/
 export const addSound = (id: string, file: File) => change(`/records/${id}/sound?${new URLSearchParams({ name: file.name })}`, { method: 'POST', body: file })
 export const askLibrary = (q: string) => ask<{ items: LibraryBook[] }>(`/library?${new URLSearchParams({ q })}`).then(({ items }) => items)
 
+export const askDoor = () => ask<{ check: string; library: string }>('/sign-in')
+export async function signIn(name: string, password: string, check: string) {
+  await ask('/sign-in', { method: 'POST', body: JSON.stringify({ name, password, check }) })
+  await load()
+}
+export async function signOut() {
+  await ask('/sign-out', { method: 'POST' })
+  close()
+}
+
 export const pictureAt = (picture: Picture, width?: number) => `${API}/pictures/${picture.id}${width ? `/${width}` : ''}?v=${picture.version}`
 export const soundAt = (entry: Entry) => `${API}/sounds/${entry.id}?v=${entry.sound!.version}`
 export const modelAt = (entry: Entry, model: Model, folder = entry.details.room) => `${API}/rooms/${folder}/${model.name}`
 
 export const entryNow = (id: string) => catalogue?.get(id)
 export const useCatalogue = () => useSyncExternalStore(subscribe, () => catalogue)
+export const useIsClosed = () => useSyncExternalStore(subscribe, () => isClosed)
 export const useFailure = () => useSyncExternalStore(subscribe, () => failure)

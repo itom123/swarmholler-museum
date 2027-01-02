@@ -137,7 +137,7 @@ export function SearchPage() {
             <header className={isEmpty && !recent.length ? 'visually-hidden' : 'panel__head'}>
               <h2 id="results-title" className="panel__title">{isEmpty ? 'Recently added' : 'Results'}</h2>
             </header>
-            {isEmpty && (recent.length ? <Shelf items={unnumbered(recent)} /> : <Empty title={KIND.work.none} action={<GlassButton size="md" icon={<PlusIcon />} iconPosition="start" onClick={() => navigate('/new/work')}>{KIND.work.add}</GlassButton>} />)}
+            {isEmpty && (recent.length ? <Shelf items={unnumbered(recent)} /> : <Empty title={KIND.work.none} action={catalogue.edits && <GlassButton size="md" icon={<PlusIcon />} iconPosition="start" onClick={() => navigate('/new/work')}>{KIND.work.add}</GlassButton>} />)}
             {!isEmpty && OWN.filter((id) => on.has(id)).map((id) => <div key={id} id={id} data-paged=""><OwnLane id={id} entries={found.get(id)!} words={words} /></div>)}
             {!isEmpty && hasLibrary && (
               <div id="sec-library" data-paged="" data-stale={(shelved?.books && !lit) || undefined}>
