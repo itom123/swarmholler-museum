@@ -233,6 +233,7 @@
 @media (min-width: 640px) {
   .mb-hero--art {
     grid-template-columns: minmax(0, 7fr) minmax(0, 6fr);
+    align-items: start;
   }
 }
 
