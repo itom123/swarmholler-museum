@@ -20,6 +20,7 @@ import auto_sync as sync
 NOT_COPIED = {"automation", "locks", "logs", "tools"}
 MADE_AGAIN = {"__pycache__", "node_modules"}
 WITH_WORK = re.compile(r"data/(?:rooms|exhibitions)/[^/]+")
+SET = re.compile(r"(?:rooms|exhibitions)/[a-z0-9][a-z0-9-]{0,80}")
 DATABASE, EXPORT, LIST, MARK, READ_ME = "data/museum/museum.sqlite3", "catalogue.json", "MANIFEST.csv", "MUSEUM-COPY.json", "READ-ME.txt"
 BESIDE_DATABASE = {DATABASE + end for end in ("", "-wal", "-shm", "-journal")}
 COLUMNS = ("relative_path", "bytes", "sha256", "mtime_ns", "copied_utc", "checked_utc")
@@ -33,6 +34,7 @@ data\\            the files as they are in the museum, with the same folders and
 catalogue.json   all records of the catalogue as text
 MANIFEST.csv     the size and the SHA-256 of each file
 kept\\<time>\\     files that changed or were deleted in the museum, as they were before that time
+                 (not for a set that is approved: its old versions are cleared)
 
 To get a file back, copy it. To get the full museum back, copy data\\ into the
 folder of the museum while the site does not run. Do not start the museum in
@@ -279,6 +281,30 @@ def start(folder: Path) -> str:
     return f"The copies go to {folder}"
 
 
+def clear(name: str) -> str:
+    if not SET.fullmatch(name):
+        raise sync.Trouble("give exhibitions/<set> or rooms/<room>")
+    state = sync.read(sync.STATE / "copies.json")
+    folder = Path(state.get("folder") or "")
+    if not state.get("folder") or sync.read(folder / MARK).get("of") != str(sync.STATE.parent.parent):
+        raise sync.Trouble("the disk or the folder of the copies is away")
+    if state.get("told") or str(state.get("result", "")).startswith(("WAITS", "ERROR", "NEEDS")) or not state.get("completeUTC"):
+        raise sync.Trouble("the last copy is not complete and good. Run --now first")
+    size = files = 0
+    for stamp in sorted((folder / "kept").glob("*")):
+        old = stamp / "data" / name
+        found = [path for path in old.rglob("*") if path.is_file()]
+        size, files = size + sum(path.stat().st_size for path in found), files + len(found)
+        if old.is_dir():
+            shutil.rmtree(old)
+        for place in (old.parent, stamp / "data", stamp):
+            with contextlib.suppress(OSError):
+                place.rmdir()
+    said = f"Cleared {files} old files of {name}, {size / 1e9:.1f} GB"
+    sync.log(f"Copies: {said}")
+    return said
+
+
 def step(state: dict, copy: list[Copy], all_again: bool) -> str:
     if not state.get("folder"):
         raise sync.Wait("no folder is set. Run tools\\copies.py --to <folder>")
@@ -338,14 +364,16 @@ def main(arguments: list[str] | None = None) -> int:
     parser.add_argument("--to", type=Path, metavar="FOLDER", help="set the folder for the copies, on a different disk")
     parser.add_argument("--now", action="store_true", help="copy now, also if it is not due")
     parser.add_argument("--check", action="store_true", help="copy now, and read each copy again")
+    parser.add_argument("--clear", metavar="SET", help="delete the old versions of a set or a room that the owner approved")
     parser.add_argument("--status", action="store_true", help="show the result of the last run")
     options = parser.parse_args(arguments)
     if options.status:
         print(json.dumps(sync.read(sync.STATE / "copies.json"), indent=1, ensure_ascii=False))
         return 0
-    if options.to:
+    if options.to or options.clear:
         try:
-            print(start(options.to.resolve()))
+            with sync.only_one("copies") as mine:
+                print((start(options.to.resolve()) if options.to else clear(options.clear)) if mine else "another run is active")
         except sync.Trouble as reason:
             print(reason)
             return 1
