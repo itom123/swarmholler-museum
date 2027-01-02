@@ -15,7 +15,7 @@ Swarmholler Museum: a personal archive of artworks, exhibitions, exhibition spac
 
 **This folder is live. Do not edit, commit or switch branches in `swarmholler-records`.** A file that is saved here is public in some minutes. Work in a worktree and send a pull request: `docs/AUTOMATION.md` has the steps. Only `data/` is for work in this folder, and it is never published.
 
-**State:** the 3D rooms (`rooms/`, four skills), the automation (`tools/`) and the website (`museum/`) work. The website is at `http://127.0.0.1:8760` on this PC. From outside, the members of the library can sign in and look, and only the owner edits. The public address needs one entry in the Cloudflare Tunnel: see "Who can see it" in `docs/WEBSITE.md`. The catalogue has the first set, one exhibition with its works. The page of an exhibition shows its 3D room, and the page of a work plays its sound. Update this file in the same pull request that changes this. Do not describe something as working before it is.
+**State:** the 3D rooms (`rooms/`, four skills), the automation (`tools/`) and the website (`museum/`) work. The website is at `http://127.0.0.1:8760` on this PC. From outside, the members of the library can sign in and look, and only the owner edits. The public address needs one entry in the Cloudflare Tunnel: see "Who can see it" in `docs/WEBSITE.md`. The catalogue has two exhibitions with their works. The page of an exhibition shows its 3D room, and the page of a work plays its sound. Update this file in the same pull request that changes this. Do not describe something as working before it is.
 
 ## The owner's decisions
 
@@ -26,6 +26,7 @@ Swarmholler Museum: a personal archive of artworks, exhibitions, exhibition spac
 - **Same way of running as the neighbour:** automatic pull requests, merge, deployment and going live, hosted on this PC, with automatic restart. The owner does not watch pull requests.
 - **Headless.** Nothing may open a window or take the focus while the owner works.
 - **One copy of each program on the PC.** Find the installed one and use it. Do not download a second copy.
+- **The database and the files have one order on the disk** (2 January 2027), similar to the library's, so that the collection is easy to copy and to move. This applies to all parts of the museum.
 
 ## Rules taken over from the neighbour
 
@@ -48,6 +49,17 @@ The repository is public. Artwork images, installation photographs, scans, 3D mo
 
 - New code in a new folder: add the folder to `PLACES` in the same pull request.
 - The guard cannot see that ordinary text is a catalogue record. Keep records and local results in `data/`.
+
+## The data
+
+Read `docs/STORAGE.md` before you add a file, a folder or a table to `data/`. It has the place of each file, the folder of a set, and the steps to move the collection.
+
+- **The database has names, not paths.** Pictures and sounds have their SHA-256 as the file name, rooms the name of their folder. Get each folder from `museum/home.py` or `rooms/home.py`. Never store a drive letter.
+- **What came in does not change:** `data/museum/originals` and the `source/` of a set. A better version is a new file.
+- **A new set** has one folder, `data/exhibitions/<set>/`, with `manifest.csv`, `source/`, `catalogue/`, `made/` and `work/`. Anybody can delete `work/`, so put nothing there that you cannot make again. The sets from before 2 January 2027 keep their own order: do not move them.
+- **Tables:** `museum/schema.sql` runs at each start and only adds, because a rollback starts the earlier version with the same database. All other changes need their own step: `docs/STORAGE.md` has it.
+- **Do not copy `museum.sqlite3` as a file** while the site runs. Use the backup function of SQLite.
+- **No copy helps against a broken disk today.** `go_live.py` copies only the database, to the same disk, and only before a new version. Before you change or replace files in `data/`, make a copy of them.
 
 ## The website
 
@@ -82,7 +94,7 @@ worktree -> pull request -> ci + owner-approval -> main
 - The site runs from a release folder beside the live folder, never from the live folder. Only data stays in the live folder. `MUSEUM_DATA_ROOT` names it.
 - `tools/launch_service.py` starts the pinned commit, so a crash or a reboot loads tested code.
 - `tools/owner_only.py` also finds changes to the database tables.
-- `go_live.py` copies one database, `DATABASE`, before each release. Add a new database file there.
+- `go_live.py` copies one database, `DATABASE`, before each release. Add a new database file there if it cannot be made again.
 
 **Headless** means: `pythonw.exe` in a hidden scheduled task with logon type S4U, a start at boot, and a trigger every 2 minutes that restarts a dead service. Each child process needs `CREATE_NO_WINDOW`; `powershell -WindowStyle Hidden` still flashes. The installers need one run in an elevated PowerShell.
 
@@ -131,8 +143,9 @@ The library's data is in `..\swarmholler-AA\babel\data\user-library.sqlite3`. Bo
 
 Ask the owner, or record the answer here when it is made:
 
+- The disk for the copy of the data. The plan is in `docs/STORAGE.md`, and it is not built
 - The method for sculpture, which is not tested
-- The next sets to catalogue. The fields in `museum/fields.py` are tested with one set of prints, a film and a CD, not with sculpture
+- The next sets to catalogue. The fields in `museum/fields.py` are not tested with sculpture
 
 ## Commands
 

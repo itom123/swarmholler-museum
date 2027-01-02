@@ -87,14 +87,14 @@ To file an issue, write the text on standard input: `tools\issues.py new --title
 The task `Swarmholler Museum - going live` runs `tools/go_live.py` every 5 minutes. If `museum/` or `requirements.txt` changed on `main` and `ci` passed, it:
 
 1. Copies that version to `..\swarmholler-museum-release\releases\<commit>` and builds the page there, and each other folder of `museum/` that has a `package.json`. The old version runs meanwhile.
-2. Copies the catalogue to `data/museum/backups`. It keeps the last 10.
+2. Copies the database to `data/museum/backups`. It keeps the last 10. Pictures, sounds, rooms and sources are not in this copy: see [STORAGE.md](STORAGE.md#copies).
 3. Waits until no change is being saved, writes the version to `pin.json`, and starts the site again.
 4. Asks the site for its version, its page and its catalogue. If one is missing after 60 seconds, the earlier version comes back, the fixing agent gets an issue, and the owner gets a notice. The same version is not tried again.
 
 The task `Swarmholler Museum - site` runs `tools/launch_service.py`, which starts the version in `pin.json`. Windows starts it again within 2 minutes if it stops. So a crash or a restart of the PC always loads a tested version, never the files in the live folder.
 
 - `tools\go_live.py --status` shows the last result. `--again` tries a version again that failed.
-- A rollback does not change the catalogue back. Changes to the tables only add; a change that removes something needs its own plan.
+- A rollback does not change the catalogue back. Changes to the tables only add; [STORAGE.md](STORAGE.md#the-database) has the steps for all others.
 - Logs: `data/automation/automation.log`, `data/logs/museum.log`, and `launch.log` in the release folder.
 
 ## Tasks on this PC
