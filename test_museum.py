@@ -199,7 +199,7 @@ class Records(Place):
         self.assertEqual(self.museum.state()["rooms"], ["fire-gallery-1", "main-gallery"])
 
     def test_every_field_has_a_form_the_page_knows(self):
-        self.assertLessEqual({field.form for fields in KINDS.values() for field in fields}, {"text", "long", "number", "date", "web", "choice", "room", "rooms"})
+        self.assertLessEqual({field.form for fields in KINDS.values() for field in fields}, {"text", "long", "number", "date", "web", "choice", "room", "rooms", "atlas"})
 
     def test_room_lists_are_not_text_facts(self):
         fields = self.museum.state()["fields"]
@@ -409,7 +409,7 @@ class Identity(BaseHTTPRequestHandler):
     do_POST = do_GET
 
 
-class Website(Place):
+class Site(Place):
     def setUp(self):
         super().setUp()
         self.page = self.root / "index.html"
@@ -435,6 +435,20 @@ class Website(Place):
         finally:
             conn.close()
 
+    def outside(self, method, path, body=None, cookie="", address="203.0.113.9", **headers):
+        return self.ask(method, path, body, Host=OUTSIDE, CF_Connecting_IP=address, X_Forwarded_Proto="https", Cookie=cookie, **headers)
+
+    def sign_in(self, name, password="right", check="a person", **more):
+        status, body, headers = self.outside("POST", "/api/v1/sign-in", {"name": name, "password": password, "check": check}, **more)
+        return status, json.loads(body), headers["Set-Cookie"] or ""
+
+    def cookie_of(self, name):
+        status, _, cookie = self.sign_in(name)
+        self.assertEqual(status, 200)
+        return cookie.split(";")[0]
+
+
+class Website(Site):
     def test_a_record_is_made_changed_deleted_and_restored(self):
         status, body, _ = self.ask("POST", "/api/v1/records", {"kind": "artist", "title": "Ines Varga"})
         made = json.loads(body)
@@ -497,18 +511,6 @@ class Website(Place):
         ])})
         self.assertEqual(self.ask("GET", "/api/v1/rooms/main-gallery/installed.glb")[1], b"main-gallery")
         self.assertEqual(self.ask("GET", "/api/v1/rooms/fire-gallery-1/installed.glb")[1], b"fire-gallery-1")
-
-    def outside(self, method, path, body=None, cookie="", address="203.0.113.9", **headers):
-        return self.ask(method, path, body, Host=OUTSIDE, CF_Connecting_IP=address, X_Forwarded_Proto="https", Cookie=cookie, **headers)
-
-    def sign_in(self, name, password="right", check="a person", **more):
-        status, body, headers = self.outside("POST", "/api/v1/sign-in", {"name": name, "password": password, "check": check}, **more)
-        return status, json.loads(body), headers["Set-Cookie"] or ""
-
-    def cookie_of(self, name):
-        status, _, cookie = self.sign_in(name)
-        self.assertEqual(status, 200)
-        return cookie.split(";")[0]
 
     def test_an_unknown_address_does_not_open_the_museum(self):
         here = f"127.0.0.1:{self.port}"

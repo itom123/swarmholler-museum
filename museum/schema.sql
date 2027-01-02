@@ -1,6 +1,6 @@
 CREATE TABLE IF NOT EXISTS records (
   id         TEXT PRIMARY KEY,
-  kind       TEXT NOT NULL CHECK (kind IN ('work', 'exhibition', 'artist', 'space')),
+  kind       TEXT NOT NULL,
   title      TEXT NOT NULL CHECK (length(title) > 0),
   details    TEXT NOT NULL DEFAULT '{}' CHECK (json_valid(details)),
   created_at INTEGER NOT NULL,
@@ -30,7 +30,9 @@ CREATE TABLE IF NOT EXISTS citations (
   authors   TEXT NOT NULL DEFAULT '[]' CHECK (json_valid(authors)),
   year      TEXT NOT NULL DEFAULT '',
   passage   TEXT NOT NULL DEFAULT '',
-  note      TEXT NOT NULL DEFAULT ''
+  note      TEXT NOT NULL DEFAULT '',
+  archive_id TEXT,
+  file       TEXT
 );
 
 CREATE INDEX IF NOT EXISTS citations_record ON citations(record_id, place);

@@ -1,8 +1,8 @@
 import { useDeferredValue, useEffect, useState, type KeyboardEvent, type ReactNode } from 'react'
 import { toast } from '@/app/toast'
 import type { LibraryBook } from '@/library/user-library'
-import { askLibrary, save, useCatalogue, type Entry, type Kind } from '@/museum/catalogue'
-import { groupsOf, moved, numberAfter, placeWork, type CiteDraft, type Draft, type LinkDraft } from '@/museum/draft'
+import { askFiles, askLibrary, save, useCatalogue, type Entry, type Kind } from '@/museum/catalogue'
+import { groupsOf, moved, numberAfter, placeWork, type CiteDraft, type Draft, type FileDraft, type LinkDraft } from '@/museum/draft'
 import { roomName } from '@/museum/rooms'
 import { search } from '@/museum/search'
 import { KIND, underline } from '@/museum/words'
@@ -12,6 +12,7 @@ import { GrowText, ItemMenu } from './EditRow'
 import { EntryFace } from './EntryRows'
 import { GlassField } from './GlassField'
 import { PlusIcon, SearchIcon } from './icons'
+import { ArchiveIcon } from './museum-icons'
 
 const MOST = 6
 const WAIT_MS = 250
@@ -157,18 +158,18 @@ export function WorksPicker({ draft, onChange, onRemove }: { draft: Draft; onCha
   )
 }
 
-function useLibrarySearch(q: string): LibraryBook[] {
-  const [books, setBooks] = useState<LibraryBook[]>([])
+function useSearch<T>(q: string, search: (q: string) => Promise<T[]>): T[] {
+  const [found, setFound] = useState<T[]>([])
   useEffect(() => {
-    if (!q.trim()) return setBooks([])
+    if (!q.trim()) return setFound([])
     let isLatest = true
-    const timer = setTimeout(() => askLibrary(q.trim()).then((found) => { if (isLatest) setBooks(found) }, () => { if (isLatest) setBooks([]) }), WAIT_MS)
+    const timer = setTimeout(() => search(q.trim()).then((items) => { if (isLatest) setFound(items) }, () => { if (isLatest) setFound([]) }), WAIT_MS)
     return () => {
       isLatest = false
       clearTimeout(timer)
     }
-  }, [q])
-  return books
+  }, [q, search])
+  return found
 }
 
 function BookFace({ book, title, under }: { book?: LibraryBook | null; title: string; under?: string }) {
@@ -180,25 +181,38 @@ function BookFace({ book, title, under }: { book?: LibraryBook | null; title: st
   )
 }
 
+function FileFace({ title, under }: { title: string; under?: string }) {
+  return (
+    <span className="entry-row__main">
+      <span className="face face--icon" aria-hidden><ArchiveIcon /></span>
+      <span className="entry-row__text"><span className="row__label">{title}</span>{under && <span className="entry-row__under">{under}</span>}</span>
+    </span>
+  )
+}
+
 export function ReferencePicker({ cites, onChange, onRemove, error }: { cites: CiteDraft[]; onChange: (cites: CiteDraft[]) => void; onRemove: (at: number, name: string) => void; error: string | null }) {
   const [q, setQ] = useState('')
-  const books = useLibrarySearch(q)
-  const chosen = new Set(cites.map((one) => one.itemId))
+  const books = useSearch(q, askLibrary)
+  const archives = useSearch(q, askFiles)
+  const chosen = new Set(cites.map((one) => one.itemId ?? (one.file && `${one.file.archive}/${one.file.id}`)))
   const at = (key: string) => cites.findIndex((one) => one.key === key)
   const drag = useDrag((from, to, isAfter) => onChange(moved(cites, at(from), landing(at(from), at(to), isAfter))))
-  const add = (book: LibraryBook | null) => () => {
-    onChange([...cites, { key: crypto.randomUUID(), itemId: book?.id, book, title: book?.title ?? q.trim(), authors: '', year: '', code: '', passage: '', note: '' }])
+  const add = (book: LibraryBook | null, file?: FileDraft & { title: string }) => () => {
+    onChange([...cites, { key: crypto.randomUUID(), itemId: book?.id, book, file, title: file?.title ?? book?.title ?? q.trim(), authors: '', year: '', code: '', passage: '', note: '' }])
     setQ('')
   }
   const found: Found[] = books.filter(({ id }) => !chosen.has(id)).slice(0, MOST).map((book) => ({ key: book.id, pick: add(book), face: <BookFace book={book} title={book.title} under={[book.authors.join(', '), book.year].filter(Boolean).join(' · ')} /> }))
+  found.push(...archives.flatMap(({ archive, title: name, files }) => files.filter(({ id }) => !chosen.has(`${archive}/${id}`)).map(({ id, title, original }) => (
+    { key: `${archive}/${id}`, pick: add(null, { archive, id, title, original }), face: <FileFace title={title} under={original || name} /> }
+  ))))
   if (q.trim()) found.push({ key: 'new', pick: add(null), face: <Fresh>{`Add “${q.trim()}” without the library`}</Fresh> })
   return (
     <div className="picker">
-      <FindField label="Reference" name="pick-reference" value={q} onChange={setQ} placeholder="Find a book in the library" found={found} />
+      <FindField label="Reference" name="pick-reference" value={q} onChange={setQ} placeholder="Find a book or an archive file" found={found} />
       {error && <p className="fld__error" role="alert">{error}</p>}
       <ul className="items">
         {cites.map((one, n) => {
-          const isTyped = !one.itemId && !one.book && !one.hidden
+          const isTyped = !one.itemId && !one.book && !one.hidden && !one.file
           const name = (one.hidden ? 'Private in the library' : one.book?.title ?? one.title) || 'Reference'
           const set = (change: Partial<CiteDraft>) => onChange(cites.map((other) => (other === one ? { ...other, ...change } : other)))
           const typed = (key: 'title' | 'authors' | 'year' | 'code', label: string, placeholder = label) => (
@@ -207,7 +221,7 @@ export function ReferencePicker({ cites, onChange, onRemove, error }: { cites: C
           return (
             <li key={one.key} className="item item--book" {...drag.target(one.key)}>
               {isTyped ? <div className="item__typed">{typed('title', 'Title')}{typed('authors', 'Authors', 'Authors: name, name')}{typed('year', 'Year')}{typed('code', 'ISBN or DOI')}</div>
-                : <div className="item__face" {...(cites.length > 1 && drag.handle(one.key))}><BookFace book={one.book} title={name} under={one.book?.authors.join(', ')} /></div>}
+                : <div className="item__face" {...(cites.length > 1 && drag.handle(one.key))}>{one.file ? <FileFace title={name} under={one.file.original} /> : <BookFace book={one.book} title={name} under={one.book?.authors.join(', ')} />}</div>}
               <GrowText label={`Pages of ${name}`} name={`passage-${one.key}`} value={one.passage} placeholder="Pages" onChange={(passage) => set({ passage })} />
               <GrowText label={`Note on ${name}`} name={`note-${one.key}`} value={one.note} placeholder="Note" onChange={(note) => set({ note })} />
               <ItemMenu

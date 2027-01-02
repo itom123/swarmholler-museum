@@ -21,7 +21,7 @@ SAME = (
     "src/library/page-size.ts", "src/library/paging.ts", "src/library/time.ts", "src/library/useSections.ts",
     "src/ui/ActionButton.tsx", "src/ui/ConfirmDialog.tsx", "src/ui/Cover.tsx", "src/ui/GlassField.tsx", "src/ui/GlassStart.tsx", "src/ui/GlassStrip.tsx",
     "src/ui/Hit.tsx", "src/ui/LensTabs.tsx", "src/ui/MoreMenu.tsx", "src/ui/SectionFilter.tsx", "src/ui/SectionHead.tsx",
-    "src/ui/SectionRail.tsx", "src/ui/SourceOrb.tsx", "src/ui/cover.css", "src/ui/glass-line.ts", "src/ui/glass-start.ts",
+    "src/ui/SectionRail.tsx", "src/ui/cover.css", "src/ui/glass-line.ts", "src/ui/glass-start.ts",
     "src/ui/icons.tsx", "src/ui/once-seen.ts", "src/ui/parts.css", "src/ui/tones.ts", "src/ui/use-wide.ts",
     "src/views/member/member.css",
 )
@@ -33,9 +33,10 @@ CHANGED = {
     "package-lock.json": (("babel-library-pages", "swarmholler-museum-pages"),),
     "src/library/section-filter.ts": (("'swarmholler.sections'", "'museum.sections'"), ("['sec-github']", "[]")),
     "src/library/section-spy.ts": (
-        ("'sec-library' | 'sec-notes' | 'sec-github' | 'sec-zlib' | 'sec-copies' | 'sec-index'", "'sec-works' | 'sec-exhibitions' | 'sec-artists' | 'sec-spaces' | 'sec-library'"),
+        ("'sec-library' | 'sec-notes' | 'sec-github' | 'sec-zlib' | 'sec-copies' | 'sec-index'", "'sec-works' | 'sec-exhibitions' | 'sec-artists' | 'sec-spaces' | 'sec-archives' | 'sec-library'"),
     ),
     "src/ui/ListPager.tsx": (("'./Results'", "'./Pager'"),),
+    "src/ui/SourceOrb.tsx": (("index: ['#9a9aa1', '#6b6b72', '#4c4c52']", "index: ['#5f8fd6', '#0b346e', '#062247']"),),
     "src/ui/kit.tsx": (("'@/proto/store'", "'@/library/names'"),),
     "src/ui/parts.tsx": (("'The Library of Babel'", "'Swarmholler Museum'"),),
 }

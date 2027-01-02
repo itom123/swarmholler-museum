@@ -32,6 +32,12 @@ export const SpaceIcon = (p: SVGProps<SVGSVGElement>) => (
     <path d="M4 9.5 12 4l8 5.5M5 20h14M6.5 9.5V17M12 9.5V17M17.5 9.5V17M4 9.5h16" />
   </svg>
 )
+export const ArchiveIcon = (p: SVGProps<SVGSVGElement>) => (
+  <svg {...base(p)}>
+    <rect x="3.5" y="4.5" width="17" height="5" rx="1" />
+    <path d="M5 9.5v9a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-9M10 13h4" />
+  </svg>
+)
 export const EditIcon = (p: SVGProps<SVGSVGElement>) => (
   <svg {...base(p)}>
     <path d="m5 19 .8-3.7L16.2 4.9a1.9 1.9 0 0 1 2.7 0l.2.2a1.9 1.9 0 0 1 0 2.7L8.7 18.2 5 19Z" />

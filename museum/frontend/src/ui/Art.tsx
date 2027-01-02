@@ -24,7 +24,7 @@ function Print({ picture, sizes, eager }: { picture: Picture; sizes: string; eag
 
 export function Art<T extends ElementType = 'span'>({ as, entry, picture = entry.pictures[0], sizes, eager = false, className = '', ...rest }: Props<T>) {
   const Host: ElementType = as ?? 'span'
-  const shape = picture ? picture.width / picture.height : entry.kind === 'exhibition' ? 1.5 : shapeOf(entry.details)
+  const shape = picture ? picture.width / picture.height : entry.kind === 'exhibition' || entry.kind === 'archive' ? 1.5 : shapeOf(entry.details)
   const look = { '--shape': shape, ...(picture && { '--tint': `#${picture.tint}` }) } as CSSProperties
   return (
     <Host className={`cover art ${className}`} style={look} data-kind={entry.kind} {...(picture ? { 'data-art': '' } : { 'data-blank': '' })} {...rest}>

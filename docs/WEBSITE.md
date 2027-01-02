@@ -13,6 +13,8 @@ museum/                  the service: Python standard library and Pillow
    library.py            reads the public books of the library
    pictures.py           keeps the original picture and makes smaller copies
    sounds.py             keeps the sound of a work
+   archives.py           reads the atlas of an archive and searches its files
+   drawing.py            draws one page of a scan, in a process of its own
    members.py            asks the library who a visitor is
    server.py             the addresses below /api/v1, the page and the viewer
    frontend/             the page: React, Vite and Tailwind, built to one HTML file
@@ -20,6 +22,7 @@ museum/                  the service: Python standard library and Pillow
       src/views/         search, lists, record, editor
       src/ui/            parts of the page
    viewer/               the 3D viewer: three.js and Spark, built to JavaScript files
+   atlas/                the page of an atlas, built to one HTML file: see ARCHIVES.md
 ```
 
 The page loads the full catalogue once and searches it while you type. The service sends it again only if it changed.
@@ -50,17 +53,19 @@ The tunnel uses one connection for many visitors. For this reason the service cl
 
 Only the owner can open the original file of a picture, because a photograph can have the place and the camera in it. Members get the smaller copies, without these facts.
 
+The scans of an archive are also closed to members until the owner opens them: see [ARCHIVES.md](ARCHIVES.md#the-record).
+
 **The address** is `museum.a-v-a-n-t-g-a-r-d-e.com` (`MUSEUM_ADDRESS`). It needs one entry in the Cloudflare Tunnel of the library: this name, to `http://127.0.0.1:8760`. Leave the other entries, the token and the service as they are. `MUSEUM_LIBRARY_SERVICE` changes where the library's service is.
 
 Cloudflare refuses a request of more than 100 MB. Send a larger sound from this PC.
 
 ## Records
 
-There are four kinds: **work**, **exhibition** (also for projects), **artist** and **space**. Each has a title and the fields in `fields.py`.
+There are five kinds: **work**, **exhibition** (also for projects), **artist**, **space** and **archive**. Each has a title and the fields in `fields.py`.
 
 - **A new field** is one line in `fields.py`. The editor and the record page then show it. The database does not change.
-- **Links:** a work has artists. An exhibition has works, artists and spaces. A work in an exhibition can have its number from the list of works.
-- **References:** each record can have books, with pages and a note.
+- **Links:** a work has artists. An exhibition has works, artists and spaces. An archive has works, exhibitions and a space. A work in an exhibition can have its number from the list of works.
+- **References:** each record can have books and files of an archive, with pages and a note.
 - An exhibition or a space can have one or more 3D rooms. Positions stay in `room.json` and `measured.json`. The catalogue does not copy them.
 - **Sound:** a work can have one sound, an MP3 or FLAC file of up to 200 MB. Select **Choose a sound** in the part **Details**. The player is at the top of the facts on the page of the work. Nothing plays by itself. The service sends the file in parts, so a listener can go to any time at once. A script sends the file as the body of `POST /api/v1/records/<id>/sound?name=<file name>`.
 - **Dates** can be a day, a month or a year: `2026-04-05`, `2026-04`, `2026`.
@@ -78,6 +83,7 @@ If a record changed in another window meanwhile, the editor refuses to save the 
 | Exhibition | Details, About, Pictures, Works, Artists, 3D rooms, References |
 | Artist | Details, About, Pictures, References |
 | Space | Details, About, Pictures, 3D rooms, References |
+| Archive | Details, About, Pictures, Works, References |
 
 - **Save** is always in view and saves all parts. It is active only after a change. Ctrl+S does the same.
 - **The page asks before it discards a change:** at Cancel, Back, a link and Ctrl+K. If you close the tab, the browser asks.
@@ -159,7 +165,7 @@ The museum reads the library's database file directly and cannot write to it. Th
 
 `MUSEUM_LIBRARY_DATA` and `MUSEUM_LIBRARY_ORIGIN` change where the library's data and address are.
 
-A later link from the library to the museum can use the addresses `/work/<id>`, `/exhibition/<id>`, `/artist/<id>` and `/space/<id>`. They do not change when a title changes.
+A later link from the library to the museum can use the addresses `/work/<id>`, `/exhibition/<id>`, `/artist/<id>`, `/space/<id>` and `/archive/<id>`. They do not change when a title changes.
 
 ## Design
 
@@ -177,8 +183,9 @@ A few files need another word, such as the name of the site. `CHANGED` in the sa
 What is different on purpose, all in `src/museum.css`:
 
 - Pictures have their own shape and no book spine. A shelf has five works or three exhibitions in a row.
+- On a phone narrower than 360 pixels, the six tabs show only their pictures.
 - A work without a picture shows its title on a sheet with the shape of its real size.
-- The colours of the search sections: works pink, exhibitions amber, artists violet, spaces blue, library green. Green is also the colour of the library's own books in the library.
+- The colours of the search sections: works pink, exhibitions amber, artists violet, spaces blue, archives dark blue, library green. Green is also the colour of the library's own books in the library.
 
 ## Work on it
 
@@ -190,13 +197,14 @@ $env:MUSEUM_DATA_ROOT = '<live folder>\data\preview'; $env:MUSEUM_LIBRARY_DATA =
 <live folder>\.venv\Scripts\python.exe -m museum serve --port 8769
 cd museum\frontend; npm ci; npm run build:live                                 # the types and the page
 cd museum\viewer; npm ci; npm run build:live                                   # the types and the 3D viewer
+cd museum\atlas; npm ci; npm run build:live                                    # the types and the page of an atlas
 ```
 
 For work on the page, `npm run dev` reloads it at each change. Set `MUSEUM_SERVICE` to the address of the service.
 
 A hidden Chrome needs `--use-angle=swiftshader --enable-unsafe-swiftshader` to draw a room, and real time: with `--virtual-time-budget` pictures and rooms can stay empty. It also refuses full screen. The headless shell of Playwright permits it.
 
-Compare the result with the library at 1440, 820 and 390 pixels, light and dark (`?theme=dark`). `test_museum.py` tests the service, and `test_editor_ui.py` tests the edit page.
+Compare the result with the library at 1440, 820 and 390 pixels, light and dark (`?theme=dark`). `test_museum.py` tests the service, `test_archives.py` tests the archives, and `test_editor_ui.py` tests the edit page.
 
 ## Going live
 

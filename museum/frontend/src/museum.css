@@ -652,3 +652,219 @@
 .gh:not(:has(.gh__nav)) .gh__brand-text {
   display: inline;
 }
+
+.rec.rec--index {
+  border-color: rgba(11, 52, 110, 0.22);
+  background: linear-gradient(145deg, rgba(255, 255, 255, 0.66), rgba(224, 234, 250, 0.5));
+}
+
+[data-theme='dark'] .rec.rec--index {
+  border-color: rgba(127, 169, 227, 0.28);
+  background: linear-gradient(145deg, rgba(20, 42, 78, 0.55), rgba(12, 28, 56, 0.4));
+}
+
+.section-chip[data-tone='index'] {
+  --glow: rgba(11, 52, 110, 0.5);
+}
+
+.atlas-stats {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+.atlas-find {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 10px;
+}
+
+.atlas-bar {
+  display: flex;
+  gap: 3px;
+  height: 12px;
+  margin-top: 18px;
+}
+
+.atlas-bar > span {
+  flex: 1 1 0;
+  background: #0b346e;
+}
+
+.atlas-bar > :nth-child(2) {
+  background: #6f93c4;
+}
+
+.atlas-bar > :nth-child(3) {
+  background: #c9d3e0;
+}
+
+[data-theme='dark'] .atlas-bar > span {
+  background: #8fb4ea;
+}
+
+[data-theme='dark'] .atlas-bar > :nth-child(2) {
+  background: #4a6fa5;
+}
+
+[data-theme='dark'] .atlas-bar > :nth-child(3) {
+  background: #39424f;
+}
+
+.atlas-access {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 28px;
+  margin: 8px 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.atlas-access a {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  min-height: 44px;
+  color: var(--ink);
+  font: 500 14px/1.3 var(--font-sans);
+  text-decoration: none;
+}
+
+.atlas-access a::before {
+  width: 12px;
+  height: 12px;
+  background: #0b346e;
+  content: '';
+}
+
+.atlas-access > :nth-child(2) a::before {
+  background: #6f93c4;
+}
+
+.atlas-access > :nth-child(3) a::before {
+  background: #c9d3e0;
+}
+
+[data-theme='dark'] .atlas-access a::before {
+  background: #8fb4ea;
+}
+
+[data-theme='dark'] .atlas-access > :nth-child(2) a::before {
+  background: #4a6fa5;
+}
+
+[data-theme='dark'] .atlas-access > :nth-child(3) a::before {
+  background: #39424f;
+}
+
+.atlas-access strong {
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+.atlas-findings {
+  display: grid;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  counter-reset: finding;
+}
+
+.atlas-findings > li {
+  border-top: 1px solid var(--line);
+  counter-increment: finding;
+}
+
+.atlas-findings > :first-child {
+  border-top: 0;
+}
+
+.atlas-findings a {
+  display: grid;
+  grid-template-columns: 32px minmax(0, 1fr);
+  align-items: center;
+  min-height: 48px;
+  padding: 8px 0;
+  color: var(--ink);
+  font: 500 16px/1.35 var(--font-sans);
+  text-decoration: none;
+}
+
+.atlas-findings a::before {
+  content: counter(finding);
+  color: var(--ink-3);
+  font: 500 12px/1 var(--font-mono);
+}
+
+@media (hover: hover) {
+  .atlas-access a:hover,
+  .atlas-findings a:hover {
+    text-decoration: underline;
+    text-underline-offset: 3px;
+  }
+}
+
+@media (min-width: 768px) {
+  .atlas-stats {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 1199px) {
+  .gh:has([data-tabs='6']) .gh__brand-text {
+    display: none;
+  }
+}
+
+@media (max-width: 899px) {
+  [data-tabs='6'] .lens-tabs--places .lens-tab {
+    width: auto;
+    min-width: 46px;
+    padding: 0 7px;
+  }
+}
+
+@media (max-width: 479px) {
+  .gh:has([data-tabs='6']) {
+    grid-template-columns: minmax(0, 1fr) 44px;
+    gap: 6px;
+  }
+
+  .gh:has([data-tabs='6']) .gh__brand {
+    display: none;
+  }
+
+  .gh:has([data-tabs='6']) .gh__nav {
+    grid-column: 1;
+  }
+
+  .gh:has([data-tabs='6']) .gh__end {
+    grid-column: 2;
+  }
+
+  [data-tabs='6'] .lens-tabs--places {
+    justify-content: space-between;
+    gap: 0;
+  }
+
+  [data-tabs='6'] .lens-tabs--places .lens-tab {
+    flex: 0 1 auto;
+    min-width: 0;
+    padding: 0 clamp(2px, 1.3vw, 6px);
+    font-size: 10px;
+    letter-spacing: -0.01em;
+  }
+}
+
+@media (max-width: 359px) {
+  [data-tabs='6'] .lens-tabs--places .lens-tab {
+    flex: 1 1 0;
+  }
+
+  [data-tabs='6'] .lens-tab__label,
+  .section-chip__word {
+    position: absolute;
+    overflow: hidden;
+    width: 1px;
+    height: 1px;
+    clip-path: inset(50%);
+  }
+}

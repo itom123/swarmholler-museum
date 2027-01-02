@@ -4,9 +4,9 @@ import { useCatalogue, type Entry } from '@/museum/catalogue'
 import { addressOf, underline } from '@/museum/words'
 import { Art } from './Art'
 import { Avatar, Rows } from './kit'
-import { ExhibitionIcon, FrameIcon, SpaceIcon } from './museum-icons'
+import { ArchiveIcon, ExhibitionIcon, FrameIcon, SpaceIcon } from './museum-icons'
 
-const ICON = { work: FrameIcon, exhibition: ExhibitionIcon, space: SpaceIcon }
+const ICON = { work: FrameIcon, exhibition: ExhibitionIcon, space: SpaceIcon, archive: ArchiveIcon }
 
 export function EntryFace({ entry }: { entry: Entry }) {
   if (entry.pictures.length) return <span className="face"><Art entry={entry} sizes="72px" /></span>

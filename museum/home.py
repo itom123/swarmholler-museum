@@ -22,12 +22,20 @@ def rooms() -> Path:
     return root() / "data" / "rooms"
 
 
+def archives() -> Path:
+    return root() / "data" / "archives"
+
+
 def library() -> Path:
     return Path(os.environ.get("MUSEUM_LIBRARY_DATA") or root().parent / "swarmholler-AA" / LIBRARY_DATA)
 
 
 def page() -> Path:
     return Path(os.environ.get("MUSEUM_PAGE") or CODE / "museum" / "frontend" / "dist-live" / "index.html")
+
+
+def atlas() -> Path:
+    return Path(os.environ.get("MUSEUM_ATLAS") or CODE / "museum" / "atlas" / "dist-live" / "index.html")
 
 
 def viewer() -> Path:

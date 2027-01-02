@@ -197,7 +197,7 @@ function Editor({ kind, entry }: { kind: Kind; entry?: Entry }) {
     const { label, form, choices } = fields.find((field) => field.name === name)!
     const shared = { label, value: draft.details[name] ?? '', onChange: (value: string) => setDraft((now) => ({ ...now, details: { ...now.details, [name]: value } })) }
     if (form === 'text' || form === 'web') return <EditLong key={name} {...shared} name={name} error={errorOf(name)} placeholder={HINT[form]} />
-    return form === 'choice' ? <EditChoice key={name} {...shared} choices={choices} /> : <EditField key={name} {...shared} name={name} error={errorOf(name)} placeholder={HINT[form]} decimal={form === 'number'} />
+    return form === 'choice' || form === 'atlas' ? <EditChoice key={name} {...shared} choices={form === 'atlas' ? catalogue.atlases : choices} /> : <EditField key={name} {...shared} name={name} error={errorOf(name)} placeholder={HINT[form]} decimal={form === 'number'} />
   }
 
   const content: Record<Part, () => ReactNode> = {

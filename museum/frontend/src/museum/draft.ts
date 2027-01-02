@@ -3,7 +3,8 @@ import type { Catalogue, Draft as Body, Entry, Field, Kind, RoomRow } from './ca
 
 export type Part = 'details' | 'about' | 'pictures' | 'works' | 'artists' | 'rooms' | 'references'
 export type LinkDraft = { to: string; number: string }
-export type CiteDraft = { key: string; id?: string; itemId?: string; book: LibraryBook | null; hidden?: boolean; title: string; authors: string; year: string; code: string; passage: string; note: string }
+export type FileDraft = { archive: string; id: string; original?: string }
+export type CiteDraft = { key: string; id?: string; itemId?: string; book: LibraryBook | null; file?: FileDraft; hidden?: boolean; title: string; authors: string; year: string; code: string; passage: string; note: string }
 export type PictureDraft = { key: string; id?: string; file?: File; address: string; caption: string }
 export type SoundDraft = { name: string; file?: File }
 export type Draft = {
@@ -23,9 +24,10 @@ export const PARTS: Record<Kind, readonly Part[]> = {
   exhibition: ['details', 'about', 'pictures', 'works', 'artists', 'rooms', 'references'],
   artist: ['details', 'about', 'pictures', 'references'],
   space: ['details', 'about', 'pictures', 'rooms', 'references'],
+  archive: ['details', 'about', 'pictures', 'works', 'references'],
 }
 
-const LINKED: Record<Kind, readonly Kind[]> = { work: ['artist'], exhibition: ['space', 'artist', 'work'], artist: [], space: [] }
+const LINKED: Record<Kind, readonly Kind[]> = { work: ['artist'], exhibition: ['space', 'artist', 'work'], artist: [], space: [], archive: ['space', 'exhibition', 'work'] }
 
 const ROWS: Record<Kind, readonly (readonly Row[])[]> = {
   work: [
@@ -36,6 +38,7 @@ const ROWS: Record<Kind, readonly (readonly Row[])[]> = {
   exhibition: [[['@title'], ['other'], ['form'], ['@space']], [['from', 'to', 'opening']], [['curator'], ['organiser'], ['web'], ['source']]],
   artist: [[['@title'], ['other'], ['born', 'died'], ['place']], [['web'], ['source']]],
   space: [[['@title'], ['other'], ['form']], [['address'], ['city', 'country']], [['web'], ['source']]],
+  archive: [[['@title'], ['other'], ['form'], ['@space'], ['@exhibition']], [['keeper'], ['from', 'to'], ['extent'], ['languages'], ['rights']], [['atlas', 'scans']], [['web'], ['source']]],
 }
 
 const ELSEWHERE = new Set<Field['form']>(['long', 'room', 'rooms'])
@@ -69,7 +72,7 @@ export function draftOf(kind: Kind, entry: Entry | undefined, catalogue: Pick<Ca
     details: entry.details,
     links,
     rooms: entry.roomList.length ? entry.roomList.map((room) => (room.works ? { ...room, works: room.works.filter(stays) } : room)) : folder ? [{ id: folder, label: folder, folder }] : [],
-    cites: catalogue.cites(entry.id).map((one) => ({ key: one.id, id: one.id, itemId: one.item?.id, book: one.item, hidden: one.hidden, title: one.title, authors: one.authors.join(', '), year: one.year, code: one.code, passage: one.passage, note: one.note })),
+    cites: catalogue.cites(entry.id).map((one) => ({ key: one.id, id: one.id, itemId: one.item?.id, book: one.item, file: one.file ?? undefined, hidden: one.hidden, title: one.title, authors: one.authors.join(', '), year: one.year, code: one.code, passage: one.passage, note: one.note })),
     pictures: entry.pictures.map((picture) => ({ key: picture.id, id: picture.id, address: addressOf(picture), caption: picture.caption })),
     sound: entry.sound ? { name: entry.sound.name } : null,
   }
@@ -83,7 +86,7 @@ export function bodyOf(kind: Kind, draft: Draft, updatedAt: number | undefined):
     kind, title: draft.title, updatedAt,
     details: rooms.length ? { ...details, rooms } : details,
     links: LINKED[kind].flatMap((other) => draft.links[other] ?? []),
-    citations: draft.cites.map(({ id, itemId, title, authors, year, code, passage, note }) => ({ id, itemId, title, authors: authors.split(',').map((name) => name.trim()).filter(Boolean), year, code, passage, note })),
+    citations: draft.cites.map(({ id, itemId, file, title, authors, year, code, passage, note }) => ({ id, itemId, title, authors: authors.split(',').map((name) => name.trim()).filter(Boolean), year, code, passage, note, ...(file && !id && { archive: file.archive, file: file.id }) })),
     pictures: draft.pictures.filter(({ id }) => id).map(({ id, caption }) => ({ id: id!, caption })),
     ...(!draft.sound && { sound: null }),
   }

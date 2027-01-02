@@ -57,6 +57,19 @@ KINDS: dict[str, tuple[Field, ...]] = {
         Field("rooms", "3D rooms", "rooms"),
         *ABOUT,
     ),
+    "archive": (
+        Field("form", "Type", "choice", ("Public records", "Papers", "Photographs", "Sound and film", "Other")),
+        Field("other", "Other title"),
+        Field("keeper", "Keeper"),
+        Field("from", "From", "date"),
+        Field("to", "To", "date"),
+        Field("extent", "Extent"),
+        Field("languages", "Languages"),
+        Field("rights", "Terms of use"),
+        Field("atlas", "Atlas", "atlas"),
+        Field("scans", "Scans open to", "choice", ("Members", "Owner only")),
+        *ABOUT,
+    ),
 }
 
-LINKS = {("work", "artist"), ("exhibition", "work"), ("exhibition", "artist"), ("exhibition", "space")}
+LINKS = {("work", "artist"), ("exhibition", "work"), ("exhibition", "artist"), ("exhibition", "space"), ("archive", "space"), ("archive", "exhibition"), ("archive", "work")}

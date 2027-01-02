@@ -22,6 +22,7 @@ This document says where each file of the museum goes, what a copy needs, and ho
 | `museum/backups/` | The last 10 copies of the database | See [Copies](#copies) |
 | `rooms/<room>/` | The models that the page shows. Also `room.json` and `measured.json`, if `python -m rooms` made the room | `room.json` is gone. The models are days of work |
 | `rooms/<room>/work/` | Steps of `python -m rooms` | `place` takes long, the rest is fast |
+| `archives/<name>/` | The atlas of an archive: see [ARCHIVES.md](ARCHIVES.md#the-folder-of-an-atlas). `scans/` can be hard links to the files of the project that collected them | The project can make all but `scans/` again. The scans are gone if the project lost them too |
 | `exhibitions/<set>/` | The sources and the work of one set | Gone, or days of work |
 | `tools/` | COLMAP and Brush | `python -m rooms install` |
 | `automation/`, `logs/`, `locks/` | The state of the tasks | They start again |
@@ -65,8 +66,10 @@ The first two sets are older than this rule. The first has no folder here, becau
 **To change the tables:** `schema.sql` runs at each start, so it can only add. If a new version fails, the earlier version starts again with the same database and must be able to read it. A change that does more than add needs a step of its own:
 
 1. One transaction, with `PRAGMA foreign_key_check` before its end.
-2. A number in `PRAGMA user_version`, so that it runs one time. The number is 0 today.
+2. A number in `PRAGMA user_version`, so that it runs one time. The number is `VERSION` in `museum/catalogue.py`, 1 today.
 3. A test that starts with the old tables and with records in them.
+
+`renew` in `museum/catalogue.py` is the example. It opened the kinds of record: since then, `fields.py` has the only list, and a new kind needs no change to the tables. A version from before this change starts with the new tables, but its search page fails if a record has a kind that it does not know. Thus enter the first record of a new kind after the version that knows it is live.
 
 `go_live.py` copies the database before it starts a new version.
 

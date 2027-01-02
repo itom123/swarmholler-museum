@@ -1,8 +1,8 @@
 import { useSyncExternalStore } from 'react'
 import type { LibraryBook } from '@/library/user-library'
 
-export type Kind = 'work' | 'exhibition' | 'artist' | 'space'
-export type Field = { name: string; label: string; form: 'text' | 'long' | 'number' | 'date' | 'web' | 'choice' | 'room' | 'rooms'; choices: string[] }
+export type Kind = 'work' | 'exhibition' | 'artist' | 'space' | 'archive'
+export type Field = { name: string; label: string; form: 'text' | 'long' | 'number' | 'date' | 'web' | 'choice' | 'room' | 'rooms' | 'atlas'; choices: string[] }
 export type Picture = { id: string; name: string; width: number; height: number; tint: string; caption: string; version: string }
 export type Sound = { name: string; version: string }
 export type Model = { label: string; name: string; size: number }
@@ -20,11 +20,16 @@ export type Entry = {
   models: Model[]
   rooms: RoomEntry[]
   roomList: RoomRow[]
+  atlas: string
 }
 export type Link = { from: string; to: string; number: string }
-export type Citation = { id: string; record: string; title: string; authors: string[]; year: string; code: string; passage: string; note: string; hidden: boolean; item: LibraryBook | null }
+export type Citation = { id: string; record: string; title: string; authors: string[]; year: string; code: string; passage: string; note: string; hidden: boolean; item: LibraryBook | null; file: CitedFile | null }
+export type CitedFile = { archive: string; id: string; atlas: string; title?: string; original?: string; pages?: number }
+export type ArchiveFile = { id: string; title: string; original: string; released: string; access: string; pages: number }
+export type FoundFiles = { archive: string; title: string; atlas: string; total: number; files: ArchiveFile[] }
+export type AtlasFacts = { counts: [string, number][]; access: [string, number][]; languages: string[]; findings: string[] }
 type RecordData = Omit<Entry, 'details' | 'roomList'> & { details: Record<string, string | RoomRow[]> }
-type State = { fields: Record<Kind, Field[]>; records: RecordData[]; links: Link[]; citations: Citation[]; library: string; rooms: string[]; edits: boolean; signedIn: boolean }
+type State = { fields: Record<Kind, Field[]>; records: RecordData[]; links: Link[]; citations: Citation[]; library: string; rooms: string[]; atlases: string[]; edits: boolean; signedIn: boolean }
 export type Linked = { entry: Entry; number: string }
 
 export type Catalogue = Omit<State, 'records'> & {
@@ -150,7 +155,7 @@ export type Draft = {
   details: Record<string, string | RoomRow[]>
   updatedAt?: number
   links?: { to: string; number: string }[]
-  citations?: Partial<Citation & { itemId: string }>[]
+  citations?: Partial<Omit<Citation, 'file'> & { itemId: string; archive: string; file: string }>[]
   pictures?: { id: string; caption: string }[]
   sound?: null
 }
@@ -161,6 +166,8 @@ export const restore = (id: string) => change(`/records/${id}/restore`, { method
 export const addPicture = (id: string, file: File, caption: string) => change(`/records/${id}/pictures?${new URLSearchParams({ name: file.name, caption })}`, { method: 'POST', body: file })
 export const addSound = (id: string, file: File) => change(`/records/${id}/sound?${new URLSearchParams({ name: file.name })}`, { method: 'POST', body: file })
 export const askLibrary = (q: string) => ask<{ items: LibraryBook[] }>(`/library?${new URLSearchParams({ q })}`).then(({ items }) => items)
+export const askFiles = (q: string) => ask<{ archives: FoundFiles[] }>(`/files?${new URLSearchParams({ q })}`).then(({ archives }) => archives)
+export const askAtlas = (atlas: string) => ask<AtlasFacts>(`/archives/${atlas}/about.json`)
 
 export const askDoor = () => ask<{ check: string; library: string }>('/sign-in')
 export async function signIn(name: string, password: string, check: string) {

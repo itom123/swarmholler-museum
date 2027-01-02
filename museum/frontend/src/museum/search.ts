@@ -1,7 +1,7 @@
 import { normalizeUploadText } from '@/library/user-library'
 import type { Catalogue, Entry, Kind } from './catalogue'
 
-const NEAR: Record<Kind, readonly Kind[]> = { work: ['artist'], exhibition: ['artist', 'space', 'work'], artist: [], space: [] }
+const NEAR: Record<Kind, readonly Kind[]> = { work: ['artist'], exhibition: ['artist', 'space', 'work'], artist: [], space: [], archive: ['space'] }
 
 const known = new WeakMap<Catalogue, Map<string, { title: string; all: string }>>()
 

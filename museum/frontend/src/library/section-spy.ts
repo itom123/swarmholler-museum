@@ -1,4 +1,4 @@
-export type SectionId = 'sec-works' | 'sec-exhibitions' | 'sec-artists' | 'sec-spaces' | 'sec-library'
+export type SectionId = 'sec-works' | 'sec-exhibitions' | 'sec-artists' | 'sec-spaces' | 'sec-archives' | 'sec-library'
 
 export type RailState = { picked: SectionId | null; seen: SectionId }
 
