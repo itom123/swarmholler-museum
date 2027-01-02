@@ -830,3 +830,39 @@
     transition: none;
   }
 }
+
+.access {
+  width: min(100%, 27rem);
+  margin-inline: auto;
+  padding-top: clamp(0px, 7dvh, 72px);
+}
+
+.access__form {
+  display: grid;
+  gap: 18px;
+}
+
+.access__end {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-top: 4px;
+}
+
+.access__form .access__end > :only-child {
+  margin-left: auto;
+}
+
+.access__eye svg {
+  color: var(--ink-2);
+}
+
+.access__check:empty {
+  display: none;
+}
+
+.gh:not(:has(.gh__nav)) .gh__brand-text {
+  display: inline;
+}

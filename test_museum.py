@@ -3,10 +3,12 @@ import hashlib
 import http.client
 import io
 import json
+import socket
 import sqlite3
 import tempfile
 import threading
 import unittest
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 from PIL import Image
@@ -15,6 +17,7 @@ from museum import pictures, sounds
 from museum.catalogue import Catalogue, Refused
 from museum.fields import KINDS
 from museum.library import Library
+from museum.members import TRIES_OF_ADDRESS, TRIES_OF_NAME, TRUSTED_SECONDS, WINDOW_SECONDS, Members, network
 from museum.server import Museum
 
 COVER = "c" * 64
@@ -347,6 +350,65 @@ class Sounds(Place):
         self.assertEqual(self.refused(self.museum.add_sound, work, "a.flac", FLAC).status, 404)
 
 
+OUTSIDE = "museum.example.org"
+PEOPLE = {"ines": ("reader", "granted"), "nadia": ("admin", "granted"), "omar": ("reader", "locked")}
+
+
+class Accounts(ThreadingHTTPServer):
+    daemon_threads = True
+
+    def __init__(self):
+        super().__init__(("127.0.0.1", 0), Identity)
+        self.sessions, self.seen = {}, []
+        threading.Thread(target=self.serve_forever, kwargs={"poll_interval": 0.02}, daemon=True).start()
+
+    def close(self):
+        self.shutdown()
+        self.server_close()
+
+
+class Identity(BaseHTTPRequestHandler):
+    def log_message(self, *_):
+        pass
+
+    def say(self, status, value, *cookies):
+        body = json.dumps(value).encode()
+        self.send_response(status)
+        for cookie in cookies:
+            self.send_header("Set-Cookie", f"{cookie}; Path=/; SameSite=Lax; HttpOnly")
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+
+    def do_GET(self):
+        self.server.seen.append((self.path, self.headers.get("CF-Connecting-IP")))
+        kept = dict(part.split("=", 1) for part in (self.headers.get("Cookie") or "").split("; ") if part)
+        said = json.loads(self.rfile.read(int(self.headers.get("Content-Length") or 0)) or b"{}")
+        name = self.server.sessions.get(kept.get("babel_session"))
+        role, access = PEOPLE.get(name, ("", ""))
+        if self.path == "/api/v2/client-state":
+            return self.say(200, {"state": {"turnstileSiteKey": "site-key", "viewerId": None}})
+        if self.path == "/api/v2/auth/csrf":
+            return self.say(200, {"csrf_token": "c" * 32}, f"babel_csrf={'c' * 32}")
+        if self.path == "/api/v2/me":
+            return self.say(200, {"user": {"role": role}}) if access == "granted" else self.say(401, {})
+        if self.command != "POST" or kept.get("babel_csrf") != "c" * 32 or self.headers.get("X-CSRF-Token") != "c" * 32:
+            return self.say(403, {})
+        if self.path == "/api/v2/auth/logout":
+            self.server.sessions.pop(kept.get("babel_session"), None)
+            return self.say(200, {"ok": True})
+        if said["turnstile_token"] != "a person":
+            return self.say(400, {})
+        if said["identifier"] not in PEOPLE or said["password"] != "right":
+            return self.say(401, {})
+        token = f"{said['identifier']}-{len(self.server.seen):040}"
+        self.server.sessions[token] = said["identifier"]
+        role, access = PEOPLE[said["identifier"]]
+        return self.say(200, {"ok": True, "role": role, "libraryAccess": access}, f"babel_session={token}; Max-Age=2592000")
+
+    do_POST = do_GET
+
+
 class Website(Place):
     def setUp(self):
         super().setUp()
@@ -354,7 +416,10 @@ class Website(Place):
         self.page.write_text("<!doctype html><title>Museum</title>" + " " * 2000, encoding="utf-8")
         self.viewer = self.root / "viewer"
         self.viewer.mkdir()
-        self.site = Museum(0, self.museum, self.page, self.viewer)
+        self.accounts = Accounts()
+        self.addCleanup(self.accounts.close)
+        self.now = 1000.0
+        self.site = Museum(0, self.museum, self.page, self.viewer, Members(f"127.0.0.1:{self.accounts.server_address[1]}", lambda: self.now), OUTSIDE)
         self.port = self.site.server_address[1]
         threading.Thread(target=self.site.serve_forever, kwargs={"poll_interval": 0.02}, daemon=True).start()
         self.addCleanup(self.site.server_close)
@@ -433,10 +498,145 @@ class Website(Place):
         self.assertEqual(self.ask("GET", "/api/v1/rooms/main-gallery/installed.glb")[1], b"main-gallery")
         self.assertEqual(self.ask("GET", "/api/v1/rooms/fire-gallery-1/installed.glb")[1], b"fire-gallery-1")
 
-    def test_only_this_computer_gets_in(self):
-        for headers in ({"Host": "museum.example.org"}, {"Host": f"127.0.0.1.example.org:{self.port}"}, {"CF_Connecting_IP": "203.0.113.9"}):
+    def outside(self, method, path, body=None, cookie="", address="203.0.113.9", **headers):
+        return self.ask(method, path, body, Host=OUTSIDE, CF_Connecting_IP=address, X_Forwarded_Proto="https", Cookie=cookie, **headers)
+
+    def sign_in(self, name, password="right", check="a person", **more):
+        status, body, headers = self.outside("POST", "/api/v1/sign-in", {"name": name, "password": password, "check": check}, **more)
+        return status, json.loads(body), headers["Set-Cookie"] or ""
+
+    def cookie_of(self, name):
+        status, _, cookie = self.sign_in(name)
+        self.assertEqual(status, 200)
+        return cookie.split(";")[0]
+
+    def test_an_unknown_address_does_not_open_the_museum(self):
+        here = f"127.0.0.1:{self.port}"
+        for headers in (
+            {"Host": "other.example.org"}, {"Host": OUTSIDE}, {"Host": f"127.0.0.1.example.org:{self.port}"}, {"Host": "other.example.org", "CF_Connecting_IP": "203.0.113.9"},
+            {"CF_Connecting_IP": "203.0.113.9"}, {"Host": here, "CF_Connecting_IP": ""}, {"Host": here, "CF_Ray": "a"}, {"Host": here, "X_Forwarded_For": "127.0.0.1"},
+            {"Host": OUTSIDE, "CF_Connecting_IP": ""}, {"Host": OUTSIDE, "CF_Connecting_IP": "somebody"},
+        ):
             with self.subTest(headers):
                 self.assertEqual(self.ask("GET", "/api/v1/state", **headers)[0], 403)
+                self.assertEqual(self.ask("GET", "/", **headers)[0], 403)
+
+    def test_a_stranger_gets_the_page_and_the_sign_in_only(self):
+        work = self.add("work", "Causeway")
+        self.museum.add_picture(work, "a.png", "", picture())
+        self.museum.add_sound(work, "a.flac", FLAC)
+        (self.viewer / "room.js").write_bytes(b"export {}")
+        shown = self.record(work)["pictures"][0]["id"]
+        record = f"/api/v1/records/{work}"
+        private = (
+            ("GET", "/api/v1/state"), ("GET", "/api/v1/health"), ("GET", "/api/v1/library?q=rain"), ("GET", "/api/v1/library/harbour/cover/160"), ("GET", f"/api/v1/pictures/{shown}/320"),
+            ("GET", f"/api/v1/pictures/{shown}"), ("HEAD", f"/api/v1/sounds/{work}"), ("GET", f"/api/v1/sounds/{work}"), ("GET", "/api/v1/rooms/quarry/planned.glb"), ("GET", "/viewer/room.js"),
+            ("POST", "/api/v1/records"), ("PUT", record), ("DELETE", record), ("POST", f"{record}/restore"), ("POST", f"{record}/pictures"), ("POST", f"{record}/sound"), ("POST", "/"),
+        )
+        for cookie in ("", "__Host-museum_session=", f"__Host-museum_session={'x' * 43}", "__Host-museum_session=a b", 'other="; __Host-museum_session'):
+            for method, path in private:
+                with self.subTest(method=method, path=path, cookie=cookie):
+                    status, body, headers = self.outside(method, path, {} if method in ("POST", "PUT") else None, cookie)
+                    self.assertEqual((status, headers["Cache-Control"]), (401, "no-store"))
+                    self.assertNotIn(b"Causeway", body)
+        self.assertEqual(len(self.museum.state()["records"]), 1)
+        for path in ("/", f"/work/{work}", "/favicon.svg"):
+            status, _, headers = self.outside("GET", path)
+            self.assertEqual((status, headers["X-Robots-Tag"], headers["Content-Security-Policy"]), (200, "noindex, nofollow", "frame-ancestors 'none'"))
+        self.assertEqual(json.loads(self.outside("GET", "/api/v1/sign-in")[1])["check"], "site-key")
+
+    def test_a_member_looks_and_changes_nothing(self):
+        work = self.add("work", "Causeway")
+        self.museum.add_picture(work, "a.png", "", picture())
+        self.museum.add_sound(work, "a.flac", FLAC)
+        shown = self.record(work)["pictures"][0]["id"]
+        (self.root / "rooms" / "quarry").mkdir(parents=True)
+        (self.root / "rooms" / "quarry" / "planned.glb").write_bytes(b"model")
+        status, _, cookie = self.sign_in("ines")
+        self.assertEqual(status, 200)
+        for part in ("__Host-museum_session=", "Secure", "HttpOnly", "SameSite=Lax", "Path=/"):
+            self.assertIn(part, cookie)
+        cookie = f"other=1; {cookie.split(';')[0]}"
+        state = json.loads(self.outside("GET", "/api/v1/state", cookie=cookie)[1])
+        self.assertEqual((state["edits"], state["signedIn"], state["rooms"], len(state["records"])), (False, True, [], 1))
+        self.assertEqual(self.outside("GET", f"/api/v1/pictures/{shown}/320", cookie=cookie)[0], 200)
+        self.assertEqual(self.outside("GET", f"/api/v1/pictures/{shown}", cookie=cookie)[0], 403)
+        self.assertEqual(self.outside("GET", f"/api/v1/sounds/{work}", cookie=cookie, Range="bytes=0-3")[:2], (206, b"fLaC"))
+        record = f"/api/v1/records/{work}"
+        for method, path in (("POST", "/api/v1/records"), ("PUT", record), ("DELETE", record), ("POST", f"{record}/restore"), ("POST", f"{record}/pictures"), ("POST", f"{record}/sound")):
+            with self.subTest(method=method, path=path):
+                self.assertEqual(self.outside(method, path, {"kind": "work", "title": "B"}, cookie)[0], 403)
+        self.assertEqual([one["title"] for one in self.museum.state()["records"]], ["Causeway"])
+
+    def test_the_owner_edits_from_outside_and_at_home_without_an_account(self):
+        cookie = self.cookie_of("nadia")
+        status, body, _ = self.outside("POST", "/api/v1/records", {"kind": "artist", "title": "Ines Varga"}, cookie)
+        self.assertEqual((status, json.loads(body)["state"]["edits"]), (201, True))
+        self.assertEqual(self.outside("POST", "/api/v1/records", {"kind": "artist", "title": "A"}, cookie, X_Museum="")[0], 403)
+        self.accounts.seen.clear()
+        state = json.loads(self.ask("GET", "/api/v1/state")[1])
+        self.assertEqual((state["edits"], state["signedIn"], len(state["records"]), self.accounts.seen), (True, False, 1, []))
+        self.assertEqual(self.ask("GET", "/api/v1/sign-in")[0], 404)
+
+    def test_an_account_without_the_library_does_not_open_the_museum(self):
+        status, said, cookie = self.sign_in("omar")
+        self.assertEqual((status, said["field"], cookie, self.accounts.sessions), (403, "password", "", {}))
+
+    def test_the_library_checks_each_visitor_by_their_own_address(self):
+        self.assertEqual(self.sign_in("ines", check="a machine")[0], 400)
+        self.cookie_of("ines")
+        self.assertEqual({address for _, address in self.accounts.seen}, {"203.0.113.9"})
+
+    def test_a_password_cannot_be_guessed(self):
+        for _ in range(TRIES_OF_ADDRESS):
+            self.assertEqual(self.sign_in("ines", "wrong")[0], 403)
+        self.assertEqual(self.sign_in("ines")[0], 429)
+        self.assertEqual(self.sign_in("ines", address="203.0.113.10")[0], 200)
+        self.now += WINDOW_SECONDS + 1
+        self.assertEqual(self.sign_in("ines")[0], 200)
+        for at in range(TRIES_OF_NAME):
+            self.assertEqual(self.sign_in("Nadia" if at % 2 else "nadia ", "wrong", address=f"198.51.100.{at}")[0], 403)
+        self.assertEqual(self.sign_in("nadia", address="192.0.2.1")[0], 429)
+        self.assertEqual(network("2001:db8:1:2:3::4"), network("2001:db8:1:2::9"))
+
+    def test_a_session_ends_at_the_sign_out_and_with_the_membership(self):
+        first, second = self.cookie_of("ines"), self.cookie_of("nadia")
+        status, _, headers = self.outside("POST", "/api/v1/sign-out", {}, first)
+        self.assertEqual((status, "Max-Age=0" in headers["Set-Cookie"], list(self.accounts.sessions.values())), (200, True, ["nadia"]))
+        self.assertEqual(self.outside("GET", "/api/v1/state", cookie=first)[0], 401)
+        self.assertEqual(self.outside("GET", "/api/v1/state", cookie=second)[0], 200)
+        self.accounts.sessions.clear()
+        self.now += TRUSTED_SECONDS + 1
+        self.assertEqual(self.outside("GET", "/api/v1/state", cookie=second)[0], 401)
+
+    def test_without_the_library_nobody_gets_in_and_home_stays_open(self):
+        cookie = self.cookie_of("ines")
+        self.accounts.close()
+        self.now += TRUSTED_SECONDS + 1
+        self.assertEqual(self.outside("GET", "/api/v1/state", cookie=cookie)[0], 503)
+        self.assertEqual(self.sign_in("ines")[0], 503)
+        self.assertEqual(self.ask("GET", "/api/v1/state")[0], 200)
+
+    def test_an_unsafe_address_becomes_a_safe_one(self):
+        status, _, headers = self.ask("GET", "/work/a?b=c", Host=OUTSIDE, CF_Connecting_IP="203.0.113.9", X_Forwarded_Proto="http")
+        self.assertEqual((status, headers["Location"]), (308, f"https://{OUTSIDE}/work/a?b=c"))
+
+    def test_a_request_cannot_hide_a_second_one(self):
+        hidden = f"GET /api/v1/state HTTP/1.1\r\nHost: 127.0.0.1:{self.port}\r\nX-Museum: 1\r\n\r\n"
+        outside = f"Host: {OUTSIDE}\r\nCF-Connecting-IP: 203.0.113.9\r\nX-Museum: 1\r\n"
+        chunk = f"{len(hidden):x}\r\n{hidden}\r\n0\r\n\r\n"
+        for start, body in (
+            ("GET / HTTP/1.1\r\n", hidden), ("GET /api/v1/sign-in HTTP/1.1\r\n", hidden), ("POST /api/v1/sign-out HTTP/1.1\r\n", hidden), ("POST /api/v1/records HTTP/1.1\r\n", hidden),
+            ("GET / HTTP/1.1\r\nX-Forwarded-Proto: http\r\n", hidden), ("POST /api/v1/sign-in HTTP/1.1\r\nTransfer-Encoding: chunked\r\n", chunk), ("GET / HTTP/1.1\r\nTransfer-Encoding: chunked\r\n", hidden),
+        ):
+            with self.subTest(start), socket.create_connection(("127.0.0.1", self.port), timeout=10) as line:
+                size = "" if "chunked" in start else f"Content-Length: {len(body)}\r\n"
+                line.sendall(f"{start}{outside}{size}\r\n{body}".encode())
+                said = b""
+                with contextlib.suppress(ConnectionError):
+                    while block := line.recv(65536):
+                        said += block
+                self.assertEqual((said.count(b"HTTP/1.1 "), b'"records"' in said), (1, False))
 
     def test_another_website_cannot_change_the_catalogue(self):
         self.assertEqual(self.ask("POST", "/api/v1/records", {"kind": "artist", "title": "A"}, X_Museum="")[0], 403)

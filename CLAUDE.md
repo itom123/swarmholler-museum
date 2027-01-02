@@ -15,12 +15,13 @@ Swarmholler Museum: a personal archive of artworks, exhibitions, exhibition spac
 
 **This folder is live. Do not edit, commit or switch branches in `swarmholler-records`.** A file that is saved here is public in some minutes. Work in a worktree and send a pull request: `docs/AUTOMATION.md` has the steps. Only `data/` is for work in this folder, and it is never published.
 
-**State:** the 3D rooms (`rooms/`, four skills), the automation (`tools/`) and the website (`museum/`) work. The website is open on this PC only, at `http://127.0.0.1:8760`, and its catalogue has the first set, one exhibition with its works. The page of an exhibition shows its 3D room, and the page of a work plays its sound. Update this file in the same pull request that changes this. Do not describe something as working before it is.
+**State:** the 3D rooms (`rooms/`, four skills), the automation (`tools/`) and the website (`museum/`) work. The website is at `http://127.0.0.1:8760` on this PC. From outside, the members of the library can sign in and look, and only the owner edits. The public address needs one entry in the Cloudflare Tunnel: see "Who can see it" in `docs/WEBSITE.md`. The catalogue has the first set, one exhibition with its works. The page of an exhibition shows its 3D room, and the page of a work plays its sound. Update this file in the same pull request that changes this. Do not describe something as working before it is.
 
 ## The owner's decisions
 
 - **Order of work:** (1) choose the 3D modelling tools and skills, (2) catalogue a few sets of exhibition spaces and artworks as groundwork, (3) integrate with the neighbour's system. The website came before step 2, at the owner's request (30 December 2026). References from the museum to the library are part of it. The library gets links to the museum only when the collection is strong enough. The rest of step 3 waits for step 2.
 - **Do not disturb the neighbour.** Its book and note search stays as it is. This is a separate system that follows the same logic.
+- **Who can see the site** (2 January 2027): the members of the library look and listen, with their library account. Only the owner edits.
 - **Separate code, linked data.** Exhibitions often cite philosophy and psychoanalytic texts, so a work or an exhibition must be able to point to a book in the library.
 - **Same way of running as the neighbour:** automatic pull requests, merge, deployment and going live, hosted on this PC, with automatic restart. The owner does not watch pull requests.
 - **Headless.** Nothing may open a window or take the focus while the owner works.
@@ -57,7 +58,7 @@ Read `docs/WEBSITE.md` before you change `museum/`.
 - **To catalogue a set**, follow "Enter a set" in `docs/WEBSITE.md`.
 - **A new catalogue field** is one line in `museum/fields.py`, without a change to the database.
 - **Never name a private book of the library**, and never write to the library's database.
-- The service refuses requests that do not come from this PC. Do not remove this before the owner decided who can see the site.
+- From outside, the service gives data only to a member of the library and takes changes only from its administrator. Each new address below `/api` or `/viewer` is closed to strangers by itself: keep this order in `route()`.
 
 ## Architecture to mirror
 
@@ -111,7 +112,7 @@ The library's data is in `..\swarmholler-AA\babel\data\user-library.sqlite3`. Bo
 - SQLite has no foreign keys between files. Store a reference with the library's `items.id` **and** a stable key (ISBN, DOI, or `item_files.sha256`), because the library removes and merges duplicate entries.
 - The library has private items of its members. A reference must not show a private title to a person who cannot see it there.
 - The museum reads the database file, read only. This needs no change in the library. If the two run on different PCs one day, it needs a read-only route.
-- Two patterns exist in the neighbour: a key with read-only routes for one account (`docs/TABLET.md`), and one identity for several products (`product_access`, `docs/SHARED_ACCOUNTS.md`). A successful sign-in does not give access to a product. Today the library checks only `product='library'`.
+- Two patterns exist in the neighbour: a key with read-only routes for one account (`docs/TABLET.md`), and one identity for several products (`product_access`, `docs/SHARED_ACCOUNTS.md`). A successful sign-in does not give access to a product. Today the library checks only `product='library'`, and the museum lets the same members in.
 
 ## 3D work
 
@@ -132,8 +133,6 @@ Ask the owner, or record the answer here when it is made:
 
 - The method for sculpture, which is not tested
 - The next sets to catalogue. The fields in `museum/fields.py` are tested with one set of prints, a film and a CD, not with sculpture
-- Who can see the site: only the owner, the library's members, or the public
-- Whether accounts are shared with the library
 
 ## Commands
 
