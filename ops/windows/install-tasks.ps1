@@ -5,8 +5,8 @@ $live = (Resolve-Path (Join-Path $PSScriptRoot '..\..')).Path
 $pythonw = Join-Path $live '.venv\Scripts\pythonw.exe'
 $loginName = 'MUSEUM_GH_TOKEN'
 $sync, $agent, $notices = 'Swarmholler Museum - sync', 'Swarmholler Museum - fixing agent', 'Swarmholler Museum - notices'
-$goLive, $site = 'Swarmholler Museum - going live', 'Swarmholler Museum - site'
-$atStart = $sync, $agent, $goLive, $site
+$goLive, $site, $copies = 'Swarmholler Museum - going live', 'Swarmholler Museum - site', 'Swarmholler Museum - copies'
+$atStart = $sync, $agent, $goLive, $site, $copies
 $checkTask = "$sync (login check)"
 $identity = [Security.Principal.WindowsIdentity]::GetCurrent()
 $elevated = ([Security.Principal.WindowsPrincipal]$identity).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)
@@ -75,6 +75,7 @@ Set-Task $sync (Get-Action 'auto_sync.py' '') (Get-Triggers 2 $elevated) (Get-Op
 Set-Task $agent (Get-Action 'issues.py' 'work') (Get-Triggers 5 $elevated) (Get-Options 70) $worker 'Repairs issues and pull requests of the museum, one step in each run.'
 Set-Task $site (Get-Action 'launch_service.py' '') (Get-Triggers 2 $elevated) (Get-Options 0) $worker 'The website of the museum. It starts again within 2 minutes if it stops.'
 Set-Task $goLive (Get-Action 'go_live.py' '') (Get-Triggers 5 $elevated) (Get-Options 40) $worker 'Takes the newest tested version of the website of the museum live.'
+Set-Task $copies (Get-Action 'copies.py' '') (Get-Triggers 60 $elevated) (Get-Options 600) $worker 'Copies the data of the museum to a second disk, one time each day.'
 Set-Task $notices (Get-Action 'notices.py' '') (Get-Triggers 2 $false) (Get-Options 5) $signedIn 'Shows the notices of the museum automation while you are signed in.'
 
 if ($elevated) {
