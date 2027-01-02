@@ -272,6 +272,58 @@
   text-align: center;
 }
 
+.sound {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 16px;
+  margin-bottom: 20px;
+}
+
+.sound > div {
+  max-width: none;
+}
+
+.sound > div > :has(> label) {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+.sound__time {
+  color: var(--ink-3);
+  font: 500 12px/1 var(--font-mono);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.sound-picker {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+  min-height: 40px;
+  margin-top: 16px;
+}
+
+.sound-picker__icon {
+  flex: none;
+  color: var(--ink-3);
+  font-size: 18px;
+}
+
+.sound-picker__name {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font: 400 14px/1.4 var(--font-sans);
+}
+
 .gh__end .gh__account.gh__library {
   text-decoration: none;
 }

@@ -4,6 +4,7 @@ import type { LibraryBook } from '@/library/user-library'
 export type Kind = 'work' | 'exhibition' | 'artist' | 'space'
 export type Field = { name: string; label: string; form: 'text' | 'long' | 'number' | 'date' | 'web' | 'choice' | 'room' | 'rooms'; choices: string[] }
 export type Picture = { id: string; name: string; width: number; height: number; tint: string; caption: string; version: string }
+export type Sound = { name: string; version: string }
 export type Model = { label: string; name: string; size: number }
 export type RoomRow = { id: string; label: string; folder: string; works?: string[] }
 export type RoomEntry = RoomRow & { models: Model[] }
@@ -15,6 +16,7 @@ export type Entry = {
   createdAt: number
   updatedAt: number
   pictures: Picture[]
+  sound?: Sound | null
   models: Model[]
   rooms: RoomEntry[]
   roomList: RoomRow[]
@@ -139,15 +141,18 @@ export type Draft = {
   links?: { to: string; number: string }[]
   citations?: Partial<Citation & { itemId: string }>[]
   pictures?: { id: string; caption: string }[]
+  sound?: null
 }
 
 export const save = (id: string | null, draft: Draft) => change(id ? `/records/${id}` : '/records', { method: id ? 'PUT' : 'POST', body: JSON.stringify(draft) })
 export const remove = (id: string) => change(`/records/${id}`, { method: 'DELETE' })
 export const restore = (id: string) => change(`/records/${id}/restore`, { method: 'POST' })
 export const addPicture = (id: string, file: File, caption: string) => change(`/records/${id}/pictures?${new URLSearchParams({ name: file.name, caption })}`, { method: 'POST', body: file })
+export const addSound = (id: string, file: File) => change(`/records/${id}/sound?${new URLSearchParams({ name: file.name })}`, { method: 'POST', body: file })
 export const askLibrary = (q: string) => ask<{ items: LibraryBook[] }>(`/library?${new URLSearchParams({ q })}`).then(({ items }) => items)
 
 export const pictureAt = (picture: Picture, width?: number) => `${API}/pictures/${picture.id}${width ? `/${width}` : ''}?v=${picture.version}`
+export const soundAt = (entry: Entry) => `${API}/sounds/${entry.id}?v=${entry.sound!.version}`
 export const modelAt = (entry: Entry, model: Model, folder = entry.details.room) => `${API}/rooms/${folder}/${model.name}`
 
 export const entryNow = (id: string) => catalogue?.get(id)

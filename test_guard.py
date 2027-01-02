@@ -56,7 +56,7 @@ class Paths(unittest.TestCase):
 
     def test_everything_else_is_private(self):
         for path in (
-            "photo.jpg", "docs/photo.jpg", "docs/room.glb", "docs/room.obj", "docs/room.gltf", "docs/room.ply", "docs/works.json", "docs/works.csv",
+            "photo.jpg", "docs/photo.jpg", "docs/song.mp3", "museum/song.flac", "docs/room.glb", "docs/room.obj", "docs/room.gltf", "docs/room.ply", "docs/works.json", "docs/works.csv",
             "museum/works.json", "museum/works.sql.txt", "museum/frontend/works.json", "museum/frontend/loose.py", "museum/viewer/loose.py", "museum/viewer/src/room.json", "museum/frontend/src/works.json",
             "museum/frontend/src/photo.svg", "museum/frontend/dist-live/index.html", "museum/museum.sqlite3", "works.json", "notes.md", "work list.md", "catalogue.py", "data/rooms/one/room.json", "rooms/room.json", "rooms/__pycache__/a.pyc",
             "docs/plan.pdf", "docs/page.html", "museum.sqlite3", ".env", "tools/secrets.env", ".claude/settings.local.json", "photos/list.md",
