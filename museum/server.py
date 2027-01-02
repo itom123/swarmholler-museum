@@ -28,7 +28,7 @@ SESSION, SESSION_SECONDS = "__Host-museum_session", 30 * 86400
 KEPT_SESSION = re.compile(rf"(?:^|;)\s*{SESSION}=([\w-]+)", re.ASCII)
 EDGE = ("CF-Connecting-IP", "CF-Ray", "X-Forwarded-For")
 OUTSIDE = {"Strict-Transport-Security": "max-age=31536000", "Content-Security-Policy": "frame-ancestors 'none'", "X-Robots-Tag": "noindex, nofollow"}
-MOST_JSON = 8 * 1024 * 1024
+MOST_JSON, MOST_SIGN_IN = 8 * 1024 * 1024, 16 * 1024
 BLOCK = 1024 * 1024
 ENTRY = "room.js"
 KEPT = "private, max-age=31536000, immutable"
@@ -118,9 +118,9 @@ class Handler(BaseHTTPRequestHandler):
         self.unread = False
         return body
 
-    def asked(self) -> dict:
+    def asked(self, most: int = MOST_JSON) -> dict:
         try:
-            value = json.loads(self.body(MOST_JSON) or b"{}")
+            value = json.loads(self.body(most) or b"{}")
         except ValueError:
             value = None
         if not isinstance(value, dict):
@@ -192,7 +192,7 @@ class Handler(BaseHTTPRequestHandler):
         if path == SIGN_IN and self.command == "GET":
             return self.reply(200, json.dumps({"check": members.site_key(self.visitor), "library": ORIGIN}).encode("utf-8"))
         if path == SIGN_IN and self.command == "POST":
-            said = self.asked()
+            said = self.asked(MOST_SIGN_IN)
             token = members.enter(*(str(said.get(name) or "") for name in ("name", "password", "check")), self.visitor)
             return self.reply(200, b"{}", Set_Cookie=self.keep(token))
         if path == SIGN_OUT and self.command == "POST":
