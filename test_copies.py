@@ -236,6 +236,32 @@ class Copies(unittest.TestCase):
         self.assertIn("Links are not copied: data/archives", self.say("--now"))
         self.assertFalse((self.there / "data/archives").exists())
 
+    def test_old_versions_of_an_approved_set_go_and_all_others_stay(self):
+        trial = self.write("exhibitions/made-up-2026/trial/build.glb", "trial")
+        other = self.write("exhibitions/made-up-2026-b/note.txt", "first")
+        self.say("--now")
+        trial.unlink()
+        other.write_text("a second version", encoding="utf-8")
+        self.say("--now")
+        now = {path: path.read_bytes() for path in (self.there / "data").rglob("*") if path.is_file()}
+        self.assertIn("Cleared 1 old files of exhibitions/made-up-2026,", self.say("--clear", "exhibitions/made-up-2026"))
+        self.assertEqual(self.kept(), ["data/exhibitions/made-up-2026-b/note.txt"])
+        self.assertEqual({path: path.read_bytes() for path in (self.there / "data").rglob("*") if path.is_file()}, now)
+        self.say("--clear", "exhibitions/made-up-2026-b")
+        self.assertEqual(list((self.there / "kept").iterdir()), [])
+
+    def test_nothing_is_cleared_after_a_bad_copy_or_for_a_wrong_name(self):
+        trial = self.write("exhibitions/made-up-2026/trial/build.glb", "trial")
+        self.assertIn("Run --now first", self.say("--clear", "exhibitions/made-up-2026"))
+        self.say("--now")
+        trial.unlink()
+        self.say("--now")
+        for name in ("museum", "exhibitions", "exhibitions/..", "exhibitions/made-up-2026/../..", "../data/exhibitions/a"):
+            self.assertIn("give exhibitions/<set>", self.say("--clear", name))
+        self.state(told=["Damaged copies"])
+        self.assertIn("Run --now first", self.say("--clear", "exhibitions/made-up-2026"))
+        self.assertEqual(self.kept(), ["data/exhibitions/made-up-2026/trial/build.glb"])
+
     def test_a_wrong_folder_is_refused(self):
         full = self.root / "full"
         full.mkdir()

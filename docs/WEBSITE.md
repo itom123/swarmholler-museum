@@ -152,6 +152,7 @@ Use the editor for one record. For a full exhibition, a script in `data/` can se
 6. **Print files** are large. Send a JPEG of about 3500 pixels, and keep the print file where it is.
 7. **OneDrive:** a file can be in the cloud only, and to read it downloads all of it. Look at its size and its attributes first.
 8. **References** need a reason: a quotation in the work, its script or its wall text. Write the reason in the note. Give the ISBN or DOI if the library does not have the book.
+9. **Ask the owner to approve the set** when its page is complete. Then remove the working files: [STORAGE.md](STORAGE.md#when-a-set-is-approved).
 
 ## References to the library
 

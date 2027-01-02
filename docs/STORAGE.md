@@ -39,7 +39,7 @@ data/exhibitions/<set>/
    source/          photographs, footage, recordings and documents, as they came
    catalogue/       what we know, as JSON, and the script that sends it to the museum
    made/            models, textures, clean sound: results that took work
-   work/            tests, previews, notes of agents: delete it when the set is complete
+   work/            all that is not a result: see "When a set is approved"
 ```
 
 - **The name** has lower-case letters, digits and hyphens: `<artist or title>-<place>-<year>`, for example `example-gallery-2026`. Do not change it later. A room in `data/rooms` has the same name, and `-<room>` at the end if there are more rooms.
@@ -50,6 +50,27 @@ data/exhibitions/<set>/
 - **A file that stays in a different place**, for example a large print file, also gets a line, with its full path in `source`.
 
 The first two sets are older than this rule. The first has no folder here, because its sources stayed in their own place. The second has five folders with their own order, and some files there have full paths. Do not move them: the scripts of the set need these places.
+
+## When a set is approved
+
+The owner's rule (2 January 2027): do not use the disk for work that is finished. When the catalogue of a set is made and the owner approves it, its working files go.
+
+**Only the owner approves**, in words. Before that, nothing goes because of this rule. After that, the working files need no second question. Ask about a file if it is not clear that it is one.
+
+| Stays | Goes |
+|---|---|
+| `manifest.csv`, `source/`, `catalogue/` | Tests, proofs, previews and comparisons |
+| `made/`: the models, textures, measurements and clean sound that the page or a correction needs | Trial builds and earlier versions |
+| The programs of the set | Notes and logs of agents, caches, environments |
+| The film | Frames cut out of it, if the film and the command that cuts them are still there |
+
+1. **Make a list** with the size of each folder that goes.
+2. **Prove that the rest is sufficient.** Copy only the files that stay to a different folder, and build the models there. A program can read a small file in a folder that looks like work. Move such a file to `made/` or keep it.
+3. **Delete**, then look at the page of the set.
+4. **Clear the copy too:** `tools\copies.py --now`, then `tools\copies.py --clear exhibitions/<set>`, and the same for each room. Otherwise the second disk keeps all that was deleted.
+5. **Delete the test folder** of step 2.
+
+For a new set, put these files into `work/` from the start, also the frames of a film. The daily copy leaves `work/` out, and the end is then one folder to delete.
 
 ## The database
 
@@ -90,7 +111,7 @@ The task `Swarmholler Museum - copies` looks each hour if a copy is due, so a co
 
 **Not copied:** `tools/`, `automation/`, `logs/` and `locks/`, the `work/` directly in the folder of a set or a room, `__pycache__` and `node_modules`. Links are not followed: the result names them. A collection with a root of its own needs a copy of its own.
 
-- **Nothing is deleted.** `kept/` grows. Only the owner removes old versions.
+- **Nothing is deleted by itself.** `kept/` grows until a set is approved. Then `--clear` removes the old versions of this set or room. It changes nothing in `data/`.
 - **Each new copy is read again** and compared with its checksum. After 7 days, each copy is read again.
 - **A damaged copy** is set aside and made again, and a notice tells it.
 - **Damage in the museum does not reach the copy.** If the content of a file is different but its size and date are not, the copy keeps the earlier version, and a notice names the file.
@@ -109,6 +130,7 @@ The task `Swarmholler Museum - copies` looks each hour if a copy is due, so a co
 .venv\Scripts\python.exe tools\copies.py --now             # copy now
 .venv\Scripts\python.exe tools\copies.py --check           # copy now, and read each copy again
 .venv\Scripts\python.exe tools\copies.py --to <folder>     # one time: the folder, on a different disk
+.venv\Scripts\python.exe tools\copies.py --clear exhibitions/<set>     # when the owner approved the set: delete its old versions
 ```
 
 **To get a file back,** copy it from `data/` or `kept/`. Do not start the museum in the folder of the copies, because it would change the copy. Copy `data/` to a different place first.

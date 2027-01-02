@@ -26,6 +26,7 @@ Swarmholler Museum: a personal archive of artworks, exhibitions, exhibition spac
 - **Same way of running as the neighbour:** automatic pull requests, merge, deployment and going live, hosted on this PC, with automatic restart. The owner does not watch pull requests.
 - **Headless.** Nothing may open a window or take the focus while the owner works.
 - **One copy of each program on the PC.** Find the installed one and use it. Do not download a second copy.
+- **Finished work does not stay on the disk** (2 January 2027). When the catalogue of a set is made and the owner approves it, its working files go, also from the copy on the second disk.
 - **The database and the files have one order on the disk** (2 January 2027), similar to the library's, so that the collection is easy to copy and to move. This applies to all parts of the museum. A second disk gets a copy each day.
 
 ## Rules taken over from the neighbour
@@ -57,6 +58,7 @@ Read `docs/STORAGE.md` before you add a file, a folder or a table to `data/`. It
 - **The database has names, not paths.** Pictures and sounds have their SHA-256 as the file name, rooms the name of their folder. Get each folder from `museum/home.py` or `rooms/home.py`. Never store a drive letter.
 - **What came in does not change:** `data/museum/originals` and the `source/` of a set. A better version is a new file.
 - **A new set** has one folder, `data/exhibitions/<set>/`, with `manifest.csv`, `source/`, `catalogue/`, `made/` and `work/`. Anybody can delete `work/`, so put nothing there that you cannot make again. The sets from before 2 January 2027 keep their own order: do not move them.
+- **When the owner approves a set,** follow "When a set is approved" in `docs/STORAGE.md`. Build the models again from the files that stay before you delete the others. Without an approval, keep the files.
 - **Tables:** `museum/schema.sql` runs at each start and only adds, because a rollback starts the earlier version with the same database. All other changes need their own step: `docs/STORAGE.md` has it.
 - **Do not copy `museum.sqlite3` as a file** while the site runs. Use the backup function of SQLite.
 - **Copies:** `tools/copies.py` copies `data/` to a second disk one time each day and keeps old versions. It leaves out the `work/` of a set or a room. Before you change or replace many files in `data/`, run it with `--now`. Never write into the folder of the copies, and never start the museum in it.
