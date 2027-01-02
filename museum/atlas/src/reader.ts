@@ -1,10 +1,13 @@
 import { X, about, ask, base, idOf, type Shapes } from './data.ts'
-import { $, calm, copy, el, toast } from './dom.ts'
-import { S, save } from './state.ts'
+import { pinch, zoomAround, type Point } from '../../frontend/src/ui/pinch.ts'
+import { $, calm, copy, el, isPhone, sv, toast } from './dom.ts'
+import { S, back, save } from './state.ts'
 import { L, fill, number, titleOf } from './words.ts'
 
 const WIDTHS = [900, 1600, 2400]
 const ZOOMS = [0.5, 0.75, 1, 1.5, 2, 3]
+const CLOSE = 2.5
+const SETTLED = 200
 const SHEET = 940
 const NEAR = '120% 0px'
 type Sheet = { box: HTMLElement; image: HTMLImageElement | null; shape: number }
@@ -14,6 +17,7 @@ const box = () => $('read')
 let open: Open | null = null
 let before: Element | null = null
 let asked = 0
+let [saving, filling] = [0, 0]
 
 const address = (one: Open, page: number, width: number) => `${base}/files/${idOf(one.i)}/${S.part}/${page}/${width}`
 const widthFor = (box: HTMLElement) => WIDTHS.find((width) => width >= box.clientWidth * Math.min(2, devicePixelRatio)) ?? WIDTHS.at(-1)!
@@ -38,7 +42,8 @@ function fillSheet(one: Open, at: number) {
 function mark(one: Open, page: number) {
   if (page !== S.page) {
     S.page = page
-    save()
+    clearTimeout(saving)
+    saving = window.setTimeout(save, SETTLED)
   }
   if (document.activeElement !== one.field) one.field.value = String(page)
   one.thumbs.forEach((thumb, at) => thumb.toggleAttribute('aria-current', at + 1 === page))
@@ -65,19 +70,23 @@ function turnTo(page: number, isSmooth = false) {
   if (!isSmooth) mark(open, to)
 }
 
-function zoomTo(zoom: number) {
+function zoomTo(zoom: number, point?: Point) {
   if (!open) return
   const { pages, sheets } = open
-  const sheet = sheets[pageHere(open) - 1].box
-  const [down, across] = [(pages.scrollTop + pages.clientHeight / 2 - sheet.offsetTop) / sheet.offsetHeight, (pages.scrollLeft + pages.clientWidth / 2) / pages.scrollWidth]
+  const { left, top } = pages.getBoundingClientRect()
+  const at = point ?? { x: left + pages.clientWidth / 2, y: top + pages.clientHeight / 2 }
+  const under = document.elementFromPoint(at.x, at.y)?.closest<HTMLElement>('.sheet') ?? sheets[pageHere(open) - 1].box
   open.zoom = zoom
-  pages.style.setProperty('--zoom', String(zoom))
-  pages.scrollTo({ top: sheet.offsetTop + down * sheet.offsetHeight - pages.clientHeight / 2, left: across * pages.scrollWidth - pages.clientWidth / 2, behavior: 'instant' })
+  zoomAround(pages, under, at, () => pages.style.setProperty('--zoom', String(zoom)))
   box().querySelector('.r-zoom')!.textContent = `${Math.round(zoom * 100)}%`
-  const here = pageHere(open)
-  for (const at of [here - 2, here - 1, here]) if (sheets[at]) fillSheet(open, at)
+  clearTimeout(filling)
+  filling = window.setTimeout(() => {
+    if (!open) return
+    const here = pageHere(open)
+    for (const at of [here - 2, here - 1, here]) if (sheets[at]) fillSheet(open, at)
+  }, SETTLED)
 }
-const zoomBy = (step: number) => open && zoomTo(ZOOMS[Math.max(0, Math.min(ZOOMS.length - 1, ZOOMS.indexOf(open.zoom) + step))])
+const zoomBy = (step: number) => open && zoomTo((step > 0 ? ZOOMS.find((zoom) => zoom > open!.zoom + 0.01) : ZOOMS.findLast((zoom) => zoom < open!.zoom - 0.01)) ?? open.zoom)
 
 function grab(pages: HTMLElement) {
   let from: { x: number; y: number; left: number; top: number } | null = null
@@ -91,6 +100,18 @@ function grab(pages: HTMLElement) {
   addEventListener('pointerup', () => { from = null })
 }
 
+function showList(isShown: boolean) {
+  box().toggleAttribute('data-list', isShown)
+  if (open && isShown) open.list.scrollTop = open.thumbs[S.page - 1].offsetTop - open.list.clientHeight / 3
+}
+
+function share() {
+  save()
+  const url = location.href
+  if (!isPhone() || !navigator.share) return copy(url, L(X.ui.copied))
+  navigator.share({ title: titleOf(S.cur), url }).catch((error: Error) => { if (error.name !== 'AbortError') copy(url, L(X.ui.copied)) })
+}
+
 function build(i: number, parts: Shapes): Open {
   const { read, ui } = X
   const { shapes, bytes } = parts[S.part - 1]
@@ -98,20 +119,23 @@ function build(i: number, parts: Shapes): Open {
   const field = el('input', { type: 'text', inputmode: 'numeric', 'aria-label': L(read.go), value: S.page })
   field.addEventListener('change', () => turnTo(Number(field.value)))
   const sheets = shapes.map((shape, at): Sheet => ({ shape, image: null, box: el('div', { class: 'sheet', 'data-at': at, style: `aspect-ratio:${shape}/1000;--wide:${Math.round(Math.min(SHEET, SHEET * Math.max(0.8, shape / 707)))}px` }) }))
-  const thumbs = shapes.map((shape, at) => el('button', { class: 'thumb', type: 'button', 'data-at': at, 'aria-label': fill(L(read.page), { a: number(at + 1), b: number(shapes.length) }), onclick: () => turnTo(at + 1) },
+  const thumbs = shapes.map((shape, at) => el('button', { class: 'thumb', type: 'button', 'data-at': at, 'aria-label': fill(L(read.page), { a: number(at + 1), b: number(shapes.length) }), onclick: () => { turnTo(at + 1); if (isPhone()) showList(false) } },
     el('span', { class: 'thumb__page', style: `aspect-ratio:${shape}/1000` }), el('span', { text: number(at + 1) })))
   const pages = el('div', { class: 'r-pages', tabindex: 0, role: 'group', 'aria-label': titleOf(i) }, ...sheets.map((sheet) => sheet.box))
   const list = el('nav', { class: 'r-list', 'aria-label': L(read.pages) }, ...thumbs)
+  const sign = (d: string) => sv('svg', { class: 'sign', viewBox: '0 0 20 20', width: 20, height: 20, 'aria-hidden': 'true' }, sv('path', { d, fill: 'none', stroke: 'currentColor', 'stroke-width': 1.6 }))
+  const both = (text: string, d: string) => [sign(d), el('span', { class: 'said', text })]
   box().replaceChildren(
     el('div', { class: 'r-bar' },
-      button('☰', () => box().toggleAttribute('data-list'), { class: 'btn r-toggle', 'aria-label': L(read.pages), title: L(read.pages) }),
       el('h2', { id: 'readTitle', text: titleOf(i), title: titleOf(i) }),
       parts.length > 1 && el('div', { class: 'seg r-parts', role: 'group' }, ...parts.map((_, at) => button(fill(L(read.part), { a: at + 1 }), () => openReader(at + 1, 1), { class: null, 'aria-pressed': String(S.part === at + 1) }))),
-      el('div', { class: 'r-turn' }, button('‹', () => turnTo(S.page - 1), { 'aria-label': L(read.prev) }), field, el('span', { text: `/ ${number(shapes.length)}` }), button('›', () => turnTo(S.page + 1), { 'aria-label': L(read.next) })),
-      el('div', { class: 'r-turn r-zooms' }, button('−', () => zoomBy(-1), { 'aria-label': L(read.further) }), button('100%', () => zoomTo(1), { class: 'btn r-zoom', title: L(read.fit) }), button('+', () => zoomBy(1), { 'aria-label': L(read.nearer) })),
-      button(L(read.link), () => copy(location.href, L(ui.copied)), { class: 'btn r-link' }),
-      el('a', { class: 'btn r-pdf', href: `${base}/files/${idOf(i)}/${S.part}.pdf#page=${S.page}`, target: '_blank', rel: 'noopener', text: `PDF ${Math.round(bytes / 1e6)} MB` }),
-      button(L(ui.close), () => closeReader(), { class: 'btn r-close' })),
+      el('div', { class: 'r-tools' },
+        button('☰', () => showList(!box().hasAttribute('data-list')), { class: 'btn r-toggle', 'aria-label': L(read.pages), title: L(read.pages) }),
+        el('div', { class: 'r-turn' }, button('‹', () => turnTo(S.page - 1), { 'aria-label': L(read.prev) }), field, el('span', { text: `/ ${number(shapes.length)}` }), button('›', () => turnTo(S.page + 1), { 'aria-label': L(read.next) })),
+        el('div', { class: 'r-turn r-zooms' }, button('−', () => zoomBy(-1), { 'aria-label': L(read.further) }), button('100%', () => zoomTo(1), { class: 'btn r-zoom', title: L(read.fit) }), button('+', () => zoomBy(1), { 'aria-label': L(read.nearer) }))),
+      el('button', { class: 'btn r-link', type: 'button', 'aria-label': L(read.link), onclick: share }, ...both(L(read.link), 'M10 12.5v-10M6.5 5.5 10 2l3.5 3.5M6 9H4v8.5h12V9h-2')),
+      el('a', { class: 'btn r-pdf', href: `${base}/files/${idOf(i)}/${S.part}.pdf#page=${S.page}`, target: '_blank', rel: 'noopener', 'aria-label': `PDF ${Math.round(bytes / 1e6)} MB` }, 'PDF', el('span', { class: 'said', text: ` ${Math.round(bytes / 1e6)} MB` })),
+      el('button', { class: 'btn r-close', type: 'button', 'aria-label': L(ui.close), onclick: () => closeReader() }, ...both(L(ui.close), 'M4 4l12 12M16 4 4 16'))),
     el('div', { class: 'r-body' }, list, pages))
   return { i, parts, sheets, thumbs, pages, list, field, zoom: 1, watch: [] }
 }
@@ -141,6 +165,7 @@ function listen(one: Open) {
     })
   })
   grab(one.pages)
+  pinch(one.pages, { least: 0.5, most: 5, close: CLOSE, now: () => one.zoom, set: zoomTo })
 }
 
 export async function openReader(part: number, page: number, isNew = true) {
@@ -170,7 +195,7 @@ export async function openReader(part: number, page: number, isNew = true) {
   box().hidden = false
   $('atlas').inert = true
   document.documentElement.toggleAttribute('data-reading', true)
-  box().toggleAttribute('data-list', innerWidth > 900)
+  box().toggleAttribute('data-list', innerWidth > 900 && !isPhone())
   open = build(i, parts)
   turnTo(S.page)
   listen(open)
@@ -187,9 +212,10 @@ export function closeReader(isQuiet = false) {
   $('atlas').inert = false
   document.documentElement.toggleAttribute('data-reading', false)
   S.page = 0
-  if (!isQuiet) save()
-  const back = before?.isConnected ? before : $('readScan')
-  if (back instanceof HTMLElement) back.focus({ preventScroll: true })
+  clearTimeout(saving)
+  if (!isQuiet) back()
+  const from = before?.isConnected ? before : $('readScan')
+  if (from instanceof HTMLElement) from.focus({ preventScroll: true })
 }
 export const isReading = () => !!open
 
@@ -198,6 +224,7 @@ export function listenReader() {
     if (!open) return
     if (event.key === 'Escape') {
       event.stopPropagation()
+      if (isPhone() && box().hasAttribute('data-list')) return showList(false)
       return closeReader()
     }
     if (event.key === 'Tab') {
@@ -216,5 +243,9 @@ export function listenReader() {
     event.preventDefault()
     keys[event.key]()
   })
-  addEventListener('resize', () => { if (open) turnTo(S.page) })
+  let wide = innerWidth
+  addEventListener('resize', () => {
+    if (open && innerWidth !== wide) turnTo(S.page)
+    wide = innerWidth
+  })
 }

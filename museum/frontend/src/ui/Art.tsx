@@ -9,6 +9,7 @@ type Own<T extends ElementType> = { as?: T; entry: Entry; picture?: Picture; siz
 type Props<T extends ElementType> = Own<T> & Omit<ComponentPropsWithoutRef<T>, keyof Own<T>>
 
 const widthsOf = (picture: Picture) => WIDTHS.filter((_, at) => at === 0 || WIDTHS[at - 1]! < picture.width)
+export const addressesOf = (picture: Picture) => ({ src: pictureAt(picture, USUAL), srcSet: widthsOf(picture).map((width) => `${pictureAt(picture, width)} ${Math.min(width, picture.width)}w`).join(', ') })
 
 function Print({ picture, sizes, eager }: { picture: Picture; sizes: string; eager: boolean }) {
   const [isShown, setShown] = useState(false)
@@ -16,7 +17,7 @@ function Print({ picture, sizes, eager }: { picture: Picture; sizes: string; eag
   return (
     <img
       ref={ref} className="cover__art" data-shown={isShown || undefined} alt="" decoding="async" draggable={false}
-      src={pictureAt(picture, USUAL)} srcSet={widthsOf(picture).map((width) => `${pictureAt(picture, width)} ${Math.min(width, picture.width)}w`).join(', ')}
+      {...addressesOf(picture)}
       sizes={sizes} width={picture.width} height={picture.height} loading={eager ? 'eager' : 'lazy'} onLoad={() => setShown(true)}
     />
   )

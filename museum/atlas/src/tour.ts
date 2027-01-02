@@ -1,5 +1,5 @@
 import { X } from './data.ts'
-import { $, el, goTo } from './dom.ts'
+import { $, el, goTo, isPhone } from './dom.ts'
 import { closeCard } from './card.ts'
 import { S, go, only, save } from './state.ts'
 import { L, say } from './words.ts'
@@ -37,8 +37,11 @@ export function walk(step: number) {
     save()
     return $('walk').focus({ preventScroll: true })
   }
-  if (!$('card').hidden) closeCard()
-  only({})
-  goTo(figure(S.step), 'center')
+  const show = () => {
+    only({})
+    goTo(figure(step), isPhone() ? 'start' : 'center')
+  }
+  if ($('card').hidden) show()
+  else closeCard(show)
 }
 export const showStep = () => { if (S.step) goTo(figure(S.step), 'center') }

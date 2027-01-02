@@ -1,22 +1,15 @@
 import { A, FACTS, FL, H, N, PERIODS, REL, RY, SCANNED, ST, WAIT, X, byId, countryAt, hiddenAt, perRange, sum } from './data.ts'
-import { $, HUE, SAMPLE, aperture, el, hover, press, sv } from './dom.ts'
+import { $, HUE, SAMPLE, aperture, el, hover, sv, wideEnough } from './dom.ts'
 import { openCard } from './card.ts'
+import { DENSE, LEAD, hit, item, patterns, squeeze } from './figure.ts'
+import * as narrow from './figures-narrow.ts'
 import { S, go, only, same, set } from './state.ts'
 import { L, accessLines, accessOf, code, files, fill, isEnglish, nameH, number, say, share, titleOf, years } from './words.ts'
 
-const LEAD = 'var(--lead)'
-const DENSE = [LEAD, 'url(#part)', 'url(#ask)']
 const R = Math.PI / 180
 const W = 760
 
-const patterns = () => sv('defs', {},
-  sv('pattern', { id: 'part', width: 5, height: 5, patternUnits: 'userSpaceOnUse', patternTransform: 'rotate(45)' }, sv('rect', { width: 2, height: 5, fill: LEAD })),
-  sv('pattern', { id: 'ask', width: 5, height: 5, patternUnits: 'userSpaceOnUse' }, sv('circle', { cx: 2.5, cy: 2.5, r: 0.8, fill: LEAD })))
-
-const hit = (name: string, isOn: boolean, run: () => void, more = {}) => ({ class: `hit${isOn ? ' sel' : ''}`, tabindex: 0, role: 'button', 'aria-label': name, ...press(run), ...more })
-const item = (key: string) => X.find.items.find(({ k }) => k === key)!
-
-function wait() {
+function wait(W: number) {
   const tall = 230
   const counts = Array.from({ length: 83 }, () => [0, 0, 0])
   for (let i = 0; i < N; i++) if (WAIT[i] >= 0) counts[WAIT[i]][ST[i]]++
@@ -41,16 +34,19 @@ function wait() {
         }))
     }),
     sv('line', { x1: 10, x2: W - 10, y1: tall, y2: tall, stroke: LEAD }),
-    ...[0, 10, 20, 30, 40, 50, 60, 70, 80].flatMap((y) => [
+    ...[0, 10, 20, 30, 40, 50, 60, 70, 80].filter((y) => W > wideEnough || y % 20 === 0).flatMap((y) => [
       sv('line', { x1: x(y) + bar / 2, x2: x(y) + bar / 2, y1: tall, y2: tall + 6, stroke: LEAD }),
-      sv('text', { x: x(y) + bar / 2, y: tall + 22, 'font-size': 12.5, 'text-anchor': 'middle', text: isEnglish() && y < 80 ? y : years(y) }),
+      sv('text', { x: y === 80 && W < wideEnough ? W : x(y) + bar / 2, y: tall + 22, 'font-size': 12.5, 'text-anchor': y === 80 && W < wideEnough ? 'end' : 'middle', text: isEnglish() && y < 80 ? y : years(y) }),
     ]),
     ...mark(30, L(X.hero.y30), true), ...mark(FACTS.wait_median, years(FACTS.wait_median), false))
 }
 
-function tracks() {
+function tracks(W: number) {
   const { year, before, after } = item('tracks')
-  const [cols, step] = [61, 12.2]
+  const step = W < wideEnough ? 9.6 : 12.2
+  const [cols, across] = [Math.floor((W - 10) / step), W < wideEnough ? 7 : 14]
+  const pitch = Math.min(51, W / 7)
+  const large = Math.min(42, pitch - 6)
   const ofYear = Array.from({ length: N }, (_, i) => i).filter((i) => RY[i] === year)
   const regular = ofYear.filter((i) => !(FL[i] & SCANNED)).sort((a, b) => ST[a] - ST[b] || REL[a] - REL[b])
   const special = ofYear.filter((i) => FL[i] & SCANNED)
@@ -58,12 +54,12 @@ function tracks() {
   const label = (y: number, text: string) => sv('text', { x: 2, y, 'font-size': 14, 'font-weight': 600, text })
   const dot = (i: number, x: number, y: number, isLarge: boolean) => sv('g', { ...hit(titleOf(i), false, () => openCard(i), { tabindex: isLarge ? 0 : -1 }), ...hover(() => titleOf(i), () => [accessOf(i), A.releases[REL[i]]]) },
     sv('rect', { class: 'fr', x: x - step / 2, y: y - step / 2, width: step, height: step }),
-    isLarge ? sv('rect', { x: x - 21, y: y - 24, width: 42, height: 48, fill: ST[i] ? 'color-mix(in srgb,var(--lead) 62%,var(--paper))' : LEAD }) : aperture(x, y, 3.9, SAMPLE[ST[i]], LEAD))
-  return sv('svg', { viewBox: `0 0 ${cols * step + 10} ${second + 84}` },
+    isLarge ? sv('rect', { x: x - large / 2, y: y - 24, width: large, height: 48, fill: ST[i] ? 'color-mix(in srgb,var(--lead) 62%,var(--paper))' : LEAD }) : aperture(x, y, step * 0.32, SAMPLE[ST[i]], LEAD))
+  return sv('svg', { viewBox: `0 0 ${W < wideEnough ? W : cols * step + 10} ${second + 28 + Math.ceil(special.length / across) * 56}` },
     label(14, `${before}　${files(regular.length)}`),
     ...regular.map((i, at) => dot(i, 8 + (at % cols) * step, 32 + Math.floor(at / cols) * step, false)),
     label(second, `${after}　${files(special.length)}　${number(FACTS.newest_pages)} ${L(X.card.pages)}`),
-    ...special.map((i, at) => dot(i, 24 + at * 51, second + 38, true)))
+    ...special.map((i, at) => dot(i, large / 2 + 3 + (at % across) * pitch, second + 38 + Math.floor(at / across) * 56, true)))
 }
 
 function topics() {
@@ -162,10 +158,11 @@ function y1995() {
     }))
 }
 
-function partners() {
+function partners(W: number) {
   const shares = FACTS.partner_years
   const [tall, most] = [260, 12]
-  const x = (at: number) => 46 + at * 62
+  const isNarrow = W < wideEnough
+  const x = (at: number) => (isNarrow ? 36 + (at * (W - 36 - 124)) / 9 : 46 + at * 62)
   const y = (value: number) => 14 + (1 - value / most) * (tall - 14)
   const groups = (['us', 'cn', 'kr', 'ru'] as const).map((key) => ({ key, name: L(X.key.use[key]), values: shares[key].map((n, at) => (100 * n) / shares.total[at]) }))
   const labelAt = new Map<string, number>()
@@ -175,28 +172,34 @@ function partners() {
     labelAt.set(key, last)
   }
   return sv('svg', { viewBox: `0 0 ${W} ${tall + 32}` },
-    ...[0, 4, 8, 12].flatMap((v) => [sv('line', { x1: 40, x2: x(9) + 14, y1: y(v), y2: y(v), stroke: 'var(--rule)' }), sv('text', { x: 34, y: y(v) + 4, 'font-size': 12, 'text-anchor': 'end', text: `${v}%` })]),
-    ...PERIODS.map((text, at) => sv('text', { x: x(at), y: tall + 20, 'font-size': 11.5, 'text-anchor': 'middle', text, style: 'font-family:var(--mono)' })),
+    ...[0, 4, 8, 12].flatMap((v) => [sv('line', { x1: isNarrow ? 30 : 40, x2: x(9) + 14, y1: y(v), y2: y(v), stroke: 'var(--rule)' }), sv('text', { x: isNarrow ? 26 : 34, y: y(v) + 4, 'font-size': 12, 'text-anchor': 'end', text: `${v}%` })]),
+    ...PERIODS.map((text, at) => (!isNarrow || at % 3 === 0) && sv('text', { x: x(at), y: tall + 20, 'font-size': 11.5, 'text-anchor': 'middle', text: isNarrow ? String(perRange(at)[0]) : text, style: 'font-family:var(--mono)' })),
     ...groups.flatMap(({ key, name, values }) => [
       sv('polyline', { points: values.map((value, at) => `${x(at)},${y(value).toFixed(1)}`).join(' '), fill: 'none', stroke: HUE[key], 'stroke-width': 2.5, 'stroke-linejoin': 'round' }),
-      sv('text', { x: x(9) + 20, y: labelAt.get(key)! + 5, 'font-size': 13.5, 'font-weight': 600, text: name }),
+      sv('text', { x: x(9) + (isNarrow ? 14 : 20), y: labelAt.get(key)! + 5, 'font-size': isNarrow ? 12.5 : 13.5, 'font-weight': 600, 'data-room': isNarrow ? 108 : null, text: name }),
       ...values.map((value, at) => sv('g', { ...hit(`${name} ${PERIODS[at]} ${value.toFixed(1)}%`, false, () => only({ c: countryAt[key], e: perRange(at) }, 'db')), ...hover(() => share(shares[key][at], shares.total[at]), () => [`${name}  ${PERIODS[at]}`, `${number(shares[key][at])} / ${number(shares.total[at])}`]) },
-        sv('circle', { cx: x(at), cy: y(value), r: 13, fill: 'transparent' }), sv('circle', { cx: x(at), cy: y(value), r: 5, fill: HUE[key], stroke: 'var(--paper)', 'stroke-width': 2 }))),
+        sv('circle', { cx: x(at), cy: y(value), r: 12, fill: 'transparent' }), sv('circle', { cx: x(at), cy: y(value), r: 5, fill: HUE[key], stroke: 'var(--paper)', 'stroke-width': 2 }))),
     ]))
 }
 
-const FIGURES: Record<string, () => SVGSVGElement> = { wait, tracks, topics, hidden, loop, y1995, partners }
+const FIGURES: Record<string, (wide: number) => SVGSVGElement> = { wait, tracks, topics, hidden, loop, y1995, partners }
+const NARROW: typeof FIGURES = { ...FIGURES, topics: narrow.topics, hidden: narrow.hidden, loop: narrow.loop, y1995: narrow.y1995 }
 let drawn = ''
+export const forgetFindings = () => { drawn = '' }
 
 export function drawFindings() {
-  const now = [S.lang, S.cls, S.hid, S.w].join('|')
+  const wide = $('finds').clientWidth
+  const figures = wide < wideEnough ? NARROW : FIGURES
+  const across = figures === NARROW ? Math.max(300, wide) : W
+  const now = [S.lang, S.cls, S.hid, S.w, across].join('|')
   if (now === drawn) return
   drawn = now
   const active = document.activeElement
   const figure = active?.closest<HTMLElement>('.find')
   const at = figure ? [...figure.querySelectorAll('.hit')].indexOf(active!) : -1
   $('finds').replaceChildren(...X.find.items.map((one) => el('article', { class: 'find', 'data-k': one.k },
-    el('div', { class: 'figw' }, FIGURES[one.k]()),
+    el('div', { class: 'figw' }, figures[one.k](across)),
     el('div', {}, el('h3', { text: say(one.t) }), el('p', { text: say(one.b) }), el('button', { class: 'btn', type: 'button', text: say(one.a), onclick: () => go(one.go) })))))
+  if (figures === NARROW) document.querySelectorAll<SVGSVGElement>('.figw > svg').forEach(squeeze)
   if (figure && at >= 0) document.querySelector(`.find[data-k=${figure.dataset.k}]`)?.querySelectorAll<SVGElement>('.hit')[at]?.focus({ preventScroll: true })
 }

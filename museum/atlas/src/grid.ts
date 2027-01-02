@@ -1,10 +1,13 @@
 import { A, BUN, CLS, END, FL, REL, SCANNED, START, TITLE, WAIT, X, idOf, pagesOf, ST, rowC, rowT, late } from './data.ts'
-import { $, HUE, el, glyph, sv, toast } from './dom.ts'
+import { $, HUE, el, glyph, isPhone, sv, toast } from './dom.ts'
 import { openCard } from './card.ts'
 import { S, found, order, set, type Sort } from './state.ts'
 import { L, accessOf, code, fill, hueOf, isEnglish, month, nameC, nameT, number, translated } from './words.ts'
 
 const ROW = 56
+const PAGE = 20
+let page = 0
+let listed = ''
 const rows = new Map<number, HTMLElement>()
 const body = () => $('gBody')
 
@@ -32,8 +35,26 @@ export function drawGrid() {
     el('button', { class: 'btn', type: 'button', text: L(X.ui.exportCsv), onclick: exportCsv }))
   $('gPad').style.height = `${found.list.length * ROW}px`
   $('gPad').replaceChildren(...(found.list.length ? [] : [el('p', { class: 'empty', text: L(X.ui.none) })]))
-  body().scrollTop = 0
+  const next = [S.sort, S.dir, found.list.length, found.list[0], found.list.at(-1)].join()
+  if (next !== listed) {
+    body().scrollTop = 0
+    page = 0
+  }
+  listed = next
   clearRows()
+}
+
+function turn(to: number) {
+  page = to
+  clearRows()
+  $('grid').scrollIntoView({ block: 'start', behavior: 'instant' })
+}
+
+function drawPager(from: number, to: number) {
+  const last = found.list.length
+  const arrow = (text: string, name: string, by: number, isOff: boolean) => el('button', { class: 'btn', type: 'button', text, 'aria-label': name, disabled: isOff, onclick: () => turn(page + by) })
+  $('gPager').hidden = !isPhone() || last <= PAGE
+  $('gPager').replaceChildren(arrow('‹', L(X.read.prev), -1, !from), el('span', { text: `${number(from + 1)}–${number(to)} / ${number(last)}` }), arrow('›', L(X.read.next), 1, to >= last))
 }
 
 const FIRST_MONTH = (1945 - 1900) * 12 + 1
@@ -62,9 +83,11 @@ function rowOf(i: number, at: number) {
 }
 
 export function drawRows() {
+  const isPaged = isPhone()
   const { scrollTop, clientHeight } = body()
-  const from = Math.max(0, Math.floor(scrollTop / ROW) - 4)
-  const to = Math.min(found.list.length, Math.ceil((scrollTop + clientHeight) / ROW) + 4)
+  const from = isPaged ? page * PAGE : Math.max(0, Math.floor(scrollTop / ROW) - 4)
+  const to = Math.min(found.list.length, isPaged ? from + PAGE : Math.ceil((scrollTop + clientHeight) / ROW) + 4)
+  drawPager(from, to)
   for (const [at, row] of rows) {
     if (at >= from && at < to) continue
     row.remove()
@@ -76,8 +99,8 @@ export function drawRows() {
     rows.set(at, row)
     $('gPad').append(row)
   }
-  const first = Math.floor(scrollTop / ROW)
-  const shown = found.list.length ? fill(L(X.db.page), { a: number(first + 1), b: number(Math.min(found.list.length, first + Math.ceil(clientHeight / ROW))) }) + (code() === 'ja' || code() === 'zh' ? '。' : '. ') : ''
+  const first = isPaged ? from : Math.floor(scrollTop / ROW)
+  const shown = found.list.length ? fill(L(X.db.page), { a: number(first + 1), b: number(isPaged ? to : Math.min(found.list.length, first + Math.ceil(clientHeight / ROW))) }) + (code() === 'ja' || code() === 'zh' ? '。' : '. ') : ''
   $('dbNote').textContent = shown + L(late.notes && late.contents ? X.ui.loaded : X.ui.loading)
 }
 
@@ -106,6 +129,7 @@ export function listenGrid() {
     if (!step || event.target !== $('grid') || !found.list.length) return
     event.preventDefault()
     const at = Math.max(0, Math.min(found.list.length - 1, found.list.indexOf(S.cur) + step))
+    page = Math.floor(at / PAGE)
     body().scrollTop = Math.max(0, at * ROW - 200)
     openCard(found.list[at])
     $('grid').focus()

@@ -108,7 +108,30 @@ export function link(): string {
   put('p', S.page, S.page)
   return `#${said}`
 }
-export const save = (isNew = false) => history[isNew ? 'pushState' : 'replaceState'](null, '', link())
+export function save(isNew = false) {
+  if (!isNew) return history.replaceState(history.state, '', link())
+  history.scrollRestoration = 'manual'
+  history.pushState({ own: true }, '', link())
+}
+
+let leaving: (() => void) | null = null
+export function back(after = () => {}) {
+  if (!history.state?.own) {
+    save()
+    return after()
+  }
+  leaving = after
+  history.back()
+}
+export function hasLeft() {
+  if (!history.state?.own) history.scrollRestoration = 'auto'
+  if (!leaving) return false
+  const after = leaving
+  leaving = null
+  save()
+  after()
+  return true
+}
 
 export function load() {
   const said = new URLSearchParams(location.hash.slice(1))

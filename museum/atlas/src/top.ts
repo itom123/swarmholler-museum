@@ -29,6 +29,7 @@ function chips() {
 function tape() {
   const { ui } = X
   const all = found.access.reduce((sum, n) => sum + n, 0) || 1
+  $('hits').textContent = `${number(found.list.length)} ${L(ui.files)}`
   const [shown, ofAll] = [el('b', { text: number(found.list.length) }), fill(L(ui.ofAll), { n: number(N) })]
   $('tape').replaceChildren(
     el('div', { class: 'n', 'aria-live': 'polite' }, ...(isEnglish() ? [shown, ` ${ofAll}`] : [`${ofAll} `, shown, L(ui.files)])),

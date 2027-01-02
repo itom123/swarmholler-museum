@@ -121,7 +121,7 @@ export function drawLens() {
   pen.globalAlpha = 1
 }
 
-function tell(where: { clientX: number; clientY: number }) {
+function tell(where: { clientX: number; clientY: number; pointerType?: string }) {
   const counts = (at.axis ? released : closed).get(at.year) ?? [0, 0, 0]
   tip(where, files(sum(counts)), [`${L(at.axis ? X.hero.bottom : X.hero.top)} ${year(at.year)}`, ...accessLines(counts)])
 }
@@ -172,8 +172,10 @@ export function listenLens() {
   })
   box.addEventListener('pointerdown', (event) => {
     const [y, axis] = where(event)
-    Object.assign(at, { axis, drag: [y, y] })
+    Object.assign(at, { axis, year: y, drag: [y, y] })
     box.setPointerCapture(event.pointerId)
+    drawLens()
+    tell(event)
   })
   box.addEventListener('pointerup', () => {
     if (!at.drag) return
@@ -183,7 +185,7 @@ export function listenLens() {
   })
   box.addEventListener('pointercancel', () => {
     at.drag = null
-    drawLens()
+    leave()
   })
   box.addEventListener('pointerleave', () => { if (!at.drag) leave() })
   box.addEventListener('blur', leave)

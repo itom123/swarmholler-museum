@@ -129,16 +129,29 @@ Select a room above the picture. Use the arrow keys to change the selection. On 
 Use **Show in 3D** beside a group of works to go to that room. On a work page, **See it in the room** opens `/exhibition/<id>?room=<room-id>&work=<work-id>`. The viewer goes near the work if it can find its title in the model. Otherwise it shows the room and the work label.
 
 - **To move:** drag to turn, and use two fingers or the wheel to go nearer. The wheel moves the room only after a click in it, or in full screen. Before that it scrolls the page.
-- **To see one work:** click it, or use the left and right arrow keys. The label then opens the record of the work. Home and Escape show the full room again.
+- **On a touch screen:** one finger to the side turns the room, and one finger up or down scrolls the page. Two fingers go nearer. In full screen, all movements are for the room.
+- **To see one work:** click it, or use the left and right arrow keys. A touch screen has two arrows at the bottom for the same. The label then opens the record of the work. Home and Escape show the full room again.
 - **The label finds the record by title.** The title of the work in `room.json` must be the title of a work in the exhibition, or one of its other titles (separate them with `;`).
 - **All versions have the same coordinates**, so the view stays the same when you change the version. `photoreal.ply` has no works in it: the viewer uses the positions from `installed.glb`.
 - The viewer finds the floor and ceiling by the node kind or name. It uses the floor to find the vertical axis. The ceiling disappears only when the camera is above it. The photo-real view of a closed room stays inside.
 - For each room, `firstView.ts` sets the near and far limits from the room size. It compares views from inside the room at the size of the picture on the screen. It checks the fronts of works and tests the lines of sight for obstacles. It selects a view with the most visible works. If there are no works, it looks for a wide view of the floor and two walls.
 - **Glass** (a material with transmission) shows reflections of a plain studio, because the room itself has no lamps to reflect.
 - A print and a projection have their true colours, without light or shadow. Everything else has light.
-- A file of more than 64 MB waits for a click.
+- A file of more than 64 MB waits for a click. On a touch screen the limit is 16 MB.
+- **Beside a flat work the camera stays in front of it,** 75 degrees to each side at most. Without this limit, one movement of a finger puts the camera behind the wall. The camera also stays above the floor.
+- **A touch screen gets smaller pictures in the room** (`lighter.ts`). The main room of Weeds of Cultivation has 471 pictures. They need 1,510 MB of memory at their full size, and a telephone closes the page before that. Now they need about 156 MB. The download stays the same size.
+- **Two fingers zoom to the centre of the view,** not to the fingers. OrbitControls reads the position of the fingers from the top of the page and not from the top of the window. On a page that is scrolled, the room then flies out of the view.
+- **The room waits until the glass of the page starts** (`glassStarted`). At that moment `GlassStart` builds the page again, and a slow telephone then loaded each model two times.
+- **Full screen on an iPhone:** Safari there has no full screen for a part of a page. The room then covers the page as a popover (`src/app/over.ts`). Back, Escape and the button close it.
 
 The viewer is a separate package because the packages of `frontend` are the library's. The page loads it only when a room comes near the screen, and loads Spark (2.7 MB) only for a photo-real room. It sends nothing to a different server.
+
+## Pictures on a phone
+
+- The small pictures below the large one are in one row that moves to the side. A finger to the side on the large picture shows the next one.
+- On a touch screen, a tap on the large picture opens all pictures of the record (`src/ui/PictureView.tsx`): to the side for the next, two fingers or two taps to go nearer, Back to close. With a mouse, the picture opens in a new tab as before.
+- `src/app/over.ts` is for all that covers the full page. It adds one step to the history, so that Back closes the cover and not the page. Use it for a new part of this type.
+- `src/ui/pinch.ts` changes two fingers and two taps into a zoom. The reader of an atlas uses the same file.
 
 ## Enter a set
 
@@ -205,7 +218,15 @@ For work on the page, `npm run dev` reloads it at each change. Set `MUSEUM_SERVI
 
 A hidden Chrome needs `--use-angle=swiftshader --enable-unsafe-swiftshader` to draw a room, and real time: with `--virtual-time-budget` pictures and rooms can stay empty. It also refuses full screen. The headless shell of Playwright permits it.
 
-Compare the result with the library at 1440, 820 and 390 pixels, light and dark (`?theme=dark`). `test_museum.py` tests the service, `test_archives.py` tests the archives, and `test_editor_ui.py` tests the edit page.
+Compare the result with the library at 1440, 820 and 390 pixels, light and dark (`?theme=dark`). `test_museum.py` tests the service, `test_archives.py` tests the archives, `test_editor_ui.py` tests the edit page, and `test_phone_ui.py` tests Back, two fingers and two taps.
+
+**Look at each change also on a phone,** 390 and 360 pixels wide, with touch on, upright and sideways:
+
+- A finger needs 44 pixels. A field needs letters of 16 pixels, or an iPhone makes the page larger when a person selects it.
+- Nothing may be wider than the page, except a row that is made to move to the side.
+- What covers the page closes with Back, and the page behind it does not move.
+- Use `svh` or `dvh` and not `vh`, and add `env(safe-area-inset-…)` at the edges.
+- Chrome does not show the faults of an iPhone. The WebKit of Playwright has no full screen for a part of a page, as an iPhone. It shows the layout of Safari, but a script can give it only one finger.
 
 ## Going live
 

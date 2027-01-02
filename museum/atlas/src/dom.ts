@@ -34,7 +34,8 @@ export const press = (run: () => void) => ({
   },
 })
 
-type At = { clientX?: number; clientY?: number; target?: EventTarget | null }
+const FINGER = 36
+type At = { clientX?: number; clientY?: number; pointerType?: string; target?: EventTarget | null }
 export function tip(at?: At, big = '', small: readonly string[] = []) {
   const box = $('tip')
   box.hidden = !at || !big
@@ -48,13 +49,32 @@ export function tip(at?: At, big = '', small: readonly string[] = []) {
   }
   const size = box.getBoundingClientRect()
   box.style.left = `${Math.max(6, Math.min(innerWidth - size.width - 6, x! + 14))}px`
-  box.style.top = `${y! + 18 + size.height > innerHeight ? y! - size.height - 10 : y! + 18}px`
+  const isUnder = at.pointerType === 'touch' ? y! - size.height - FINGER < 6 : y! + 18 + size.height <= innerHeight
+  box.style.top = `${isUnder ? y! + (at.pointerType === 'touch' ? FINGER : 18) : y! - size.height - (at.pointerType === 'touch' ? FINGER : 10)}px`
 }
 
 export function hover(big: () => string, small: () => readonly string[] = () => []) {
   const show = (event: Event) => tip(event as unknown as At, big(), small())
   const hide = () => tip()
   return { onpointermove: show, onfocus: show, onpointerleave: hide, onblur: hide }
+}
+
+export function listenTips() {
+  addEventListener('scroll', () => tip(), { capture: true, passive: true })
+  let isFinger = false
+  addEventListener('pointerdown', ({ pointerType }) => {
+    isFinger = pointerType === 'touch'
+    if (isFinger) tip()
+  }, { capture: true, passive: true })
+  addEventListener('click', () => { if (isFinger) tip() })
+  addEventListener('pointermove', (event) => {
+    const { clientX, clientY, pointerType, isTrusted, target } = event
+    if (pointerType !== 'touch' || !isTrusted) return
+    const under = document.elementFromPoint(clientX, clientY)?.closest('.hit')
+    if (!under || under.contains(target as Node)) return
+    event.stopPropagation()
+    under.dispatchEvent(new PointerEvent('pointermove', { clientX, clientY, pointerType }))
+  }, { capture: true, passive: true })
 }
 
 let clock = 0
@@ -81,6 +101,9 @@ export function copy(text: string, done: string) {
 }
 
 export const HUE: Record<string, string> = { cn: '#AB3B3A', kr: '#00AA90', us: '#D19826', ru: '#8A6BBE' }
+const COVERS = matchMedia('(max-width: 860px), (pointer: coarse) and (max-height: 500px)')
+export const isPhone = () => COVERS.matches
+export const wideEnough = 620
 export const calm = matchMedia('(prefers-reduced-motion: reduce)').matches
 export const css = (name: string) => getComputedStyle(document.documentElement).getPropertyValue(name).trim()
 export const goTo = (node: Element, block: ScrollLogicalPosition = 'start') => node.scrollIntoView({ behavior: calm ? 'auto' : 'smooth', block })
