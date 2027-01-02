@@ -99,7 +99,7 @@ The task `Swarmholler Museum - site` runs `tools/launch_service.py`, which start
 
 ## Tasks on this PC
 
-`ops\windows\install-tasks.ps1` installs five hidden tasks: the sync, the fixing agent, the site, going live, and the notices. It also turns on the hook.
+`ops\windows\install-tasks.ps1` installs six hidden tasks: the sync, the fixing agent, the site, going live, the [daily copy](STORAGE.md#copies), and the notices. It also turns on the hook.
 
 - **In an ordinary PowerShell,** the tasks work while the owner is signed in. Tasks that start with Windows already stay as they are.
 - **In PowerShell as administrator,** all tasks but the notices start with Windows, also without a sign-in. For this, the installer copies the login of `gh` to the user environment variable `MUSEUM_GH_TOKEN`. The variable is not encrypted: a program that runs as the owner can read it. After a new `gh auth login`, run the installer again.
