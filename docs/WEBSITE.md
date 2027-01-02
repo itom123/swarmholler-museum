@@ -62,15 +62,42 @@ There are four kinds: **work**, **exhibition** (also for projects), **artist** a
 - **Links:** a work has artists. An exhibition has works, artists and spaces. A work in an exhibition can have its number from the list of works.
 - **References:** each record can have books, with pages and a note.
 - An exhibition or a space can have one or more 3D rooms. Positions stay in `room.json` and `measured.json`. The catalogue does not copy them.
-- **Sound:** a work can have one sound, an MP3 or FLAC file of up to 200 MB. Select **Choose a sound** in the editor. The player is at the top of the facts on the page of the work. Nothing plays by itself. The service sends the file in parts, so a listener can go to any time at once. A script sends the file as the body of `POST /api/v1/records/<id>/sound?name=<file name>`.
+- **Sound:** a work can have one sound, an MP3 or FLAC file of up to 200 MB. Select **Choose a sound** in the part **Details**. The player is at the top of the facts on the page of the work. Nothing plays by itself. The service sends the file in parts, so a listener can go to any time at once. A script sends the file as the body of `POST /api/v1/records/<id>/sound?name=<file name>`.
 - **Dates** can be a day, a month or a year: `2026-04-05`, `2026-04`, `2026`.
 - A deleted record stays in the database. The notice after a delete has Undo.
 
 If a record changed in another window meanwhile, the editor refuses to save the old copy.
 
+## The edit page
+
+`/edit/<id>` and `/new/<kind>` show one part of the record at a time. The list of the parts is at the left, or above the part if the window is narrower than 1024 px. `?part=works` in the address opens a part.
+
+| Kind | Parts |
+| --- | --- |
+| Work | Details, About, Pictures, References |
+| Exhibition | Details, About, Pictures, Works, Artists, 3D rooms, References |
+| Artist | Details, About, Pictures, References |
+| Space | Details, About, Pictures, 3D rooms, References |
+
+- **Save** is always in view and saves all parts. It is active only after a change. Ctrl+S does the same.
+- **The page asks before it discards a change:** at Cancel, Back, a link and Ctrl+K. If you close the tab, the browser asks.
+- **To change an order,** drag a picture or a row, or use its three dots. The first picture is the cover.
+- **Remove** acts at once. The notice has Undo. The catalogue changes only at Save.
+- **Find or add:** Enter takes the first result, and the arrow keys move through the results. "Add" makes the new artist, work or space at once, also if you then discard the other changes.
+- **Works** stand below their room, in the order of the public page. Use the three dots or drag to move a work to a different room.
+- If the service refuses a value, the page opens its part and goes to its field.
+
+For a change to this page:
+
+- `src/museum/draft.ts` has the parts, the rows of Details and all changes to a list, without React. `test_editor_ui.py` tests it with Node. A new field of `fields.py` that has no row there comes last in Details.
+- **A room keeps only the works that are linked to its exhibition.** The page joins each work in a room list to the exhibition. Thus a work that leaves the exhibition must also leave its room, or it comes back. The service refuses a room list with a deleted work, so the draft leaves that work out.
+- **`src/app/leave.ts` must load before the router.** `main.tsx` imports it first. The browser calls the listeners of `popstate` in the order in which they were added, and the router belongs to the library. If the router is first, Back closes the page without a question.
+- The service puts a new picture last. If its place is different, the page sends the order again after the upload.
+- `src/ui/GlassText.tsx` is a glass field that grows with its text, because the field of the kit has only one line and cuts a long value.
+
 ## Enter the rooms
 
-In the editor, select **Add room**. Enter a name and select a folder. The list includes each folder in `data/rooms` that has `installed.glb`, `photoreal.ply` or `planned.glb`. Use the arrows to move a room. The work IDs move with it. Use the cross to remove a room from the list. This keeps the model files and the work records.
+In the part **3D rooms** of the edit page, select **Add room**. Enter a name and select a folder. The list includes each folder in `data/rooms` that has `installed.glb`, `photoreal.ply` or `planned.glb`. Use the three dots to move a room. Its works move with it. The three dots also remove a room from the list. This keeps the model files and the work records, and its works then have no room.
 
 For an import, give `details.rooms` as a JSON list. For example, if two work records have the IDs `w1` and `w2`, use this form.
 
@@ -169,7 +196,7 @@ For work on the page, `npm run dev` reloads it at each change. Set `MUSEUM_SERVI
 
 A hidden Chrome needs `--use-angle=swiftshader --enable-unsafe-swiftshader` to draw a room, and real time: with `--virtual-time-budget` pictures and rooms can stay empty. It also refuses full screen. The headless shell of Playwright permits it.
 
-Compare the result with the library at 1440, 820 and 390 pixels, light and dark (`?theme=dark`). `test_museum.py` tests the service.
+Compare the result with the library at 1440, 820 and 390 pixels, light and dark (`?theme=dark`). `test_museum.py` tests the service, and `test_editor_ui.py` tests the edit page.
 
 ## Going live
 
