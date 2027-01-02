@@ -26,7 +26,7 @@ Swarmholler Museum: a personal archive of artworks, exhibitions, exhibition spac
 - **Same way of running as the neighbour:** automatic pull requests, merge, deployment and going live, hosted on this PC, with automatic restart. The owner does not watch pull requests.
 - **Headless.** Nothing may open a window or take the focus while the owner works.
 - **One copy of each program on the PC.** Find the installed one and use it. Do not download a second copy.
-- **The database and the files have one order on the disk** (2 January 2027), similar to the library's, so that the collection is easy to copy and to move. This applies to all parts of the museum.
+- **The database and the files have one order on the disk** (2 January 2027), similar to the library's, so that the collection is easy to copy and to move. This applies to all parts of the museum. A second disk gets a copy each day.
 
 ## Rules taken over from the neighbour
 
@@ -59,7 +59,7 @@ Read `docs/STORAGE.md` before you add a file, a folder or a table to `data/`. It
 - **A new set** has one folder, `data/exhibitions/<set>/`, with `manifest.csv`, `source/`, `catalogue/`, `made/` and `work/`. Anybody can delete `work/`, so put nothing there that you cannot make again. The sets from before 2 January 2027 keep their own order: do not move them.
 - **Tables:** `museum/schema.sql` runs at each start and only adds, because a rollback starts the earlier version with the same database. All other changes need their own step: `docs/STORAGE.md` has it.
 - **Do not copy `museum.sqlite3` as a file** while the site runs. Use the backup function of SQLite.
-- **No copy helps against a broken disk today.** `go_live.py` copies only the database, to the same disk, and only before a new version. Before you change or replace files in `data/`, make a copy of them.
+- **Copies:** `tools/copies.py` copies `data/` to a second disk one time each day and keeps old versions. It leaves out the `work/` of a set or a room. Before you change or replace many files in `data/`, run it with `--now`. Never write into the folder of the copies, and never start the museum in it.
 
 ## The website
 
@@ -143,7 +143,6 @@ The library's data is in `..\swarmholler-AA\babel\data\user-library.sqlite3`. Bo
 
 Ask the owner, or record the answer here when it is made:
 
-- The disk for the copy of the data. The plan is in `docs/STORAGE.md`, and it is not built
 - The method for sculpture, which is not tested
 - The next sets to catalogue. The fields in `museum/fields.py` are not tested with sculpture
 
@@ -158,6 +157,7 @@ py -3.14 -m venv .venv; .venv\Scripts\python.exe -m pip install -r requirements.
 .venv\Scripts\python.exe -m unittest test_rooms_measure.Measuring.test_the_plan_is_compared_with_the_hang   # one test
 .venv\Scripts\python.exe tools\auto_sync.py --status                                  # the last result of the sync
 .venv\Scripts\python.exe tools\go_live.py --status                                    # which version of the site runs
+.venv\Scripts\python.exe tools\copies.py --status                                     # the last copy to the second disk
 cd museum\frontend; npm ci; npm run build:live                                       # types and page; the same in museum\viewer
 ```
 

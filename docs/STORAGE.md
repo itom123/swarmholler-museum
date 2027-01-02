@@ -2,8 +2,6 @@
 
 This document says where each file of the museum goes, what a copy needs, and how to move the collection to a different disk or PC. It follows the library, which keeps the Reading Room on a disk of its own with a list of checksums, and its copies of GitHub on a different disk from the projects.
 
-**State, 2 January 2027:** the folders, the names of the files and the database work as described. [The copy on a second disk](#copies) is a plan. Today `data/` is on one disk only.
-
 ## Five rules
 
 1. **One root.** All data is below `data/` in the live folder. Code asks `museum/home.py` or `rooms/home.py` for a folder and never writes a drive letter.
@@ -19,7 +17,7 @@ This document says where each file of the museum goes, what a copy needs, and ho
 | `museum/museum.sqlite3` | The catalogue | Gone |
 | `museum/originals/` | Pictures and sounds as they came, `<sha256>.<type>` | Gone |
 | `museum/pictures/` | Smaller copies for the page, `<sha256>-<width>.webp` | Can come from `originals/`, but no command does this yet |
-| `museum/backups/` | The last 10 copies of the database | See [Copies](#copies) |
+| `museum/backups/` | The database before each of the last 10 versions | See [Copies](#copies) |
 | `rooms/<room>/` | The models that the page shows. Also `room.json` and `measured.json`, if `python -m rooms` made the room | `room.json` is gone. The models are days of work |
 | `rooms/<room>/work/` | Steps of `python -m rooms` | `place` takes long, the rest is fast |
 | `exhibitions/<set>/` | The sources and the work of one set | Gone, or days of work |
@@ -72,23 +70,45 @@ The first two sets are older than this rule. The first has no folder here, becau
 
 ## Copies
 
-**Today:** `go_live.py` copies the database to `data/museum/backups`, only when a new version goes live. It keeps 10. This helps against a bad version, but not against a broken disk, because the copies are on the same disk. The museum makes no copy of pictures, sounds, rooms and sources. Some photographs are also in the owner's own folders on other disks, but no list says which.
+There are two kinds:
 
-**The plan, not built.** It follows the library's copy of GitHub, `..\swarmholler-AA\docs\REPOSITORIES.md`:
+- **Before each new version,** `go_live.py` copies the database to `data/museum/backups`. It keeps 10. This helps against a bad version.
+- **One time each day,** `tools/copies.py` copies all data to a folder on a different disk. This helps against a broken disk.
 
-| Question | Answer |
+The task `Swarmholler Museum - copies` looks each hour if a copy is due, so a computer that was off, or a disk that was away, makes no gap of a full day. The folder for the copies is not in this document, because it is a private path. `tools\copies.py --status` shows it.
+
+| In the folder of the copies | Contents |
 |---|---|
-| Where | A different disk from the live folder. The owner decides which. A variable names the folder |
-| When | Each day, and before each new version |
-| What | All of `data/`, without `tools/`, `automation/`, `logs/`, `locks/` and each `work/` |
-| Form | The same folders and names, so a person can copy a file back without a program |
-| The catalogue | A copy by SQLite, and the same records as JSON |
-| A file that changed or is gone | Its old version goes to `kept/<time>/`. The program deletes nothing |
-| The list | `MANIFEST.csv` with path, size and SHA-256 of each file |
-| Check | Each new copy is compared with its checksum. Each 7 days, all are |
-| The disk is away, or has less than 20 GB free | It waits, and a Windows notice tells the owner |
+| `data/` | The files as they are in the museum, with the same folders and names |
+| `catalogue.json` | All tables of the database as text |
+| `MANIFEST.csv` | Path, size, SHA-256 and the time of the last check, for each file |
+| `kept/<time>/` | Files that changed or were deleted in the museum, as they were before that run |
+| `READ-ME.txt` | How to get files back without a program |
 
-It is complete only when a test starts the museum from the copy.
+**Not copied:** `tools/`, `automation/`, `logs/` and `locks/`, the `work/` directly in the folder of a set or a room, `__pycache__` and `node_modules`. Links are not followed: the result names them. A collection with a root of its own needs a copy of its own.
+
+- **Nothing is deleted.** `kept/` grows. Only the owner removes old versions.
+- **Each new copy is read again** and compared with its checksum. After 7 days, each copy is read again.
+- **A damaged copy** is set aside and made again, and a notice tells it.
+- **Damage in the museum does not reach the copy.** If the content of a file is different but its size and date are not, the copy keeps the earlier version, and a notice names the file.
+- **A damaged or missing catalogue** never replaces the last good copy.
+- **Only the Windows account of the owner and the system** can open the folder, because original photographs can have a place in them.
+
+| Event | Result |
+|---|---|
+| The disk is away, or would have less than 20 GB free | It waits and tries again each hour. After 2 days without a complete copy, there is a notice |
+| A file is in use, or changes during the copy | The others are copied. This one is tried again in the next hour |
+| The run is broken off | The next run continues. `MANIFEST.csv` is saved each minute |
+| The folder has the copy of a different museum | Nothing is written, and there is a notice |
+
+```powershell
+.venv\Scripts\python.exe tools\copies.py --status          # the folder and the last result
+.venv\Scripts\python.exe tools\copies.py --now             # copy now
+.venv\Scripts\python.exe tools\copies.py --check           # copy now, and read each copy again
+.venv\Scripts\python.exe tools\copies.py --to <folder>     # one time: the folder, on a different disk
+```
+
+**To get a file back,** copy it from `data/` or `kept/`. Do not start the museum in the folder of the copies, because it would change the copy. Copy `data/` to a different place first.
 
 ## Move to a different PC
 
@@ -96,9 +116,9 @@ Tested on 2 January 2027 with a copy of `museum/` and `rooms/` in a different fo
 
 1. Remove the tasks: `ops\windows\install-tasks.ps1 -Remove`. Make sure that `http://127.0.0.1:8760` does not answer.
 2. Clone the repository on the new PC, and change to the branch `live`.
-3. Copy `data/`.
+3. Copy `data/`, or take it from the [copy on the second disk](#copies).
 4. Make the `.venv` and run `python -m rooms install`. The commands are in `CLAUDE.md`.
-5. Run `ops\windows\install-tasks.ps1` as administrator.
+5. Run `ops\windows\install-tasks.ps1` as administrator, and set the folder for the copies with `tools\copies.py --to <folder>`.
 6. Move the library too, or set `MUSEUM_LIBRARY_DATA` and `MUSEUM_LIBRARY_SERVICE`. Without the library, references have no link and nobody can sign in from outside.
 7. Move the entry in the Cloudflare Tunnel.
 
