@@ -17,6 +17,7 @@ import { RecordPage } from '@/views/RecordPage'
 import { SearchPage } from '@/views/SearchPage'
 import { SignIn } from '@/views/SignIn'
 import { focusSearch, moveByRow, wantsSearch } from './keys'
+import { mayLeave } from './leave'
 import { A, navigate, useRoute, type Route } from './router'
 import { toast } from './toast'
 
@@ -46,13 +47,17 @@ function Page({ children }: { children: ReactNode }) {
   return <main className="page route-page"><div className="col">{children}</div></main>
 }
 
+function EditPage({ children }: { children: ReactNode }) {
+  return <main className="page route-page">{children}</main>
+}
+
 function View({ route }: { route: Route }) {
   const [first, second, third] = route.parts
   const kind = kindOf(first)
-  if (kind && second && !third) return <RecordPage key={second} kind={kind} id={second} />
-  if (first === 'new' && kindOf(second) && !third) return <EditorPage key={second} kind={kindOf(second)!} />
-  if (first === 'edit' && second && !third) return <EditorPage key={second} id={second} />
-  return <NotFound />
+  if (kind && second && !third) return <Page><RecordPage key={second} kind={kind} id={second} /></Page>
+  if (first === 'new' && kindOf(second) && !third) return <EditPage><EditorPage key={second} kind={kindOf(second)!} /></EditPage>
+  if (first === 'edit' && second && !third) return <EditPage><EditorPage key={second} id={second} /></EditPage>
+  return <Page><NotFound /></Page>
 }
 
 export function Shell() {
@@ -74,8 +79,10 @@ export function Shell() {
       if (!wantsSearch(event)) return
       event.preventDefault()
       if (focusSearch()) return
-      navigate(last.current.search)
-      requestAnimationFrame(focusSearch)
+      mayLeave(() => {
+        navigate(last.current.search)
+        requestAnimationFrame(focusSearch)
+      })
     }
     document.addEventListener('keydown', onKey)
     return () => document.removeEventListener('keydown', onKey)
@@ -100,7 +107,7 @@ export function Shell() {
           <>
             <Kept show={place === 'search'}><SearchPage /></Kept>
             {KINDS.map((kind) => <Kept key={kind} show={place === kind}><Page><ListPage kind={kind} /></Page></Kept>)}
-            {!place && <Page><View route={route} /></Page>}
+            {!place && <View route={route} />}
           </>
         ) : isClosed ? <Page><SignIn /></Page> : failure && <Page><Empty icon={<OfflineIcon className="size-6" />} title={failure} action={<GlassButton size="md" onClick={() => void load()}>Try again</GlassButton>} /></Page>}
       </div>

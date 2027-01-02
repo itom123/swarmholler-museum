@@ -1,51 +1,68 @@
-import { useEffect, useRef, useState } from 'react'
+import { useRef, useState, type DragEvent } from 'react'
 import { GlassButton } from '@/components/liquid-glass'
-import { CloseIcon, ImageIcon } from './icons'
-import { TextField } from './kit'
-import { SOFT } from './tones'
+import { toast } from '@/app/toast'
+import { moved, type PictureDraft } from '@/museum/draft'
+import { landing, useDrag } from './drag'
+import { GrowText, ItemMenu } from './EditRow'
+import { ImageIcon, PlusIcon } from './icons'
 
-export type PictureDraft = { key: string; id?: string; file?: File; address: string; caption: string }
+const ACCEPTED = ['image/jpeg', 'image/png', 'image/webp', 'image/tiff']
 
-const ACCEPTED = 'image/jpeg,image/png,image/webp,image/tiff'
+type Props = { pictures: PictureDraft[]; onChange: (pictures: PictureDraft[]) => void; onRemove: (at: number, name: string) => void }
 
-export function PicturePicker({ pictures, onChange }: { pictures: readonly PictureDraft[]; onChange: (pictures: PictureDraft[]) => void }) {
+export function PicturePicker({ pictures, onChange, onRemove }: Props) {
   const [isOver, setOver] = useState(false)
   const input = useRef<HTMLInputElement>(null)
-  const made = useRef<string[]>([])
-  useEffect(() => () => made.current.forEach((address) => URL.revokeObjectURL(address)), [])
+  const at = (key: string) => pictures.findIndex((one) => one.key === key)
+  const drag = useDrag((from, to, isAfter) => onChange(moved(pictures, at(from), landing(at(from), at(to), isAfter))), 'x')
   const add = (files: FileList | null) => {
-    const fresh = [...(files ?? [])].filter((file) => ACCEPTED.includes(file.type) && file.type).map((file) => {
+    const given = [...(files ?? [])]
+    const fresh = given.filter((file) => ACCEPTED.includes(file.type)).map((file) => {
       const address = URL.createObjectURL(file)
-      made.current.push(address)
       return { key: address, file, address, caption: '' }
     })
+    if (fresh.length < given.length) toast.error('Use JPEG, PNG, WebP or TIFF pictures.')
     if (fresh.length) onChange([...pictures, ...fresh])
   }
+  const withFiles = (event: DragEvent, act: () => void) => {
+    if (!event.dataTransfer.types.includes('Files')) return
+    event.preventDefault()
+    act()
+  }
+  const choose = <GlassButton size="md" icon={<PlusIcon />} iconPosition="start" onClick={() => input.current?.click()}>Add pictures</GlassButton>
   return (
-    <div className="picker">
+    <div
+      className="pictures" data-active={isOver || undefined}
+      onDragOver={(event) => withFiles(event, () => setOver(true))}
+      onDragLeave={(event) => { if (!event.currentTarget.contains(event.relatedTarget as Node | null)) setOver(false) }}
+      onDrop={(event) => withFiles(event, () => { setOver(false); add(event.dataTransfer.files) })}
+    >
+      {pictures.length ? choose : <div className="mb-drop" data-active={isOver}><ImageIcon className="mb-drop__icon" />{choose}</div>}
+      <input ref={input} type="file" accept={ACCEPTED.join(',')} multiple hidden onChange={(event) => { add(event.target.files); event.target.value = '' }} />
       {pictures.length > 0 && (
-        <ul className="editor-pictures">
-          {pictures.map((picture, at) => (
-            <li key={picture.key} className="editor-picture">
-              <img src={picture.address} alt="" />
-              <div className="editor-picture__row">
-                <TextField label="Caption" name={`caption-${at}`} value={picture.caption} onChange={(caption) => onChange(pictures.map((one, n) => (n === at ? { ...one, caption } : one)))} />
-                <GlassButton size="md" className="w-10 !px-0 mb-1" aria-label={`Remove picture ${at + 1}`} title="Remove" onClick={() => onChange(pictures.filter((_, n) => n !== at))}><CloseIcon /></GlassButton>
-              </div>
-            </li>
-          ))}
+        <ul className="tiles">
+          {pictures.map((picture, n) => {
+            const name = `picture ${n + 1}`
+            const to = (place: number) => () => onChange(moved(pictures, n, place))
+            return (
+              <li key={picture.key} className="tile" {...drag.target(picture.key)}>
+                <div className="tile__stand" {...drag.handle(picture.key)}><img src={picture.address} alt={picture.file?.name ?? ''} loading="lazy" decoding="async" draggable={false} /></div>
+                <div className="tile__row">
+                  <GrowText label={`Caption of ${name}`} name={`caption-${n}`} value={picture.caption} placeholder="Caption" onChange={(caption) => onChange(pictures.map((one) => (one === picture ? { ...one, caption } : one)))} />
+                  <ItemMenu
+                    name={name} onRemove={() => onRemove(n, picture.caption || `Picture ${n + 1}`)}
+                    moves={[
+                      n > 0 && { label: 'Use as cover', onSelect: to(0) },
+                      n > 0 && { label: 'Move earlier', onSelect: to(n - 1) },
+                      n < pictures.length - 1 && { label: 'Move later', onSelect: to(n + 1) },
+                    ]}
+                  />
+                </div>
+              </li>
+            )
+          })}
         </ul>
       )}
-      <div
-        className="mb-drop" data-active={isOver}
-        onDragOver={(event) => { event.preventDefault(); setOver(true) }}
-        onDragLeave={() => setOver(false)}
-        onDrop={(event) => { event.preventDefault(); setOver(false); add(event.dataTransfer.files) }}
-      >
-        <ImageIcon className="mb-drop__icon" />
-        <GlassButton size="md" material="tinted" className={SOFT} onClick={() => input.current?.click()}>Choose pictures</GlassButton>
-        <input ref={input} type="file" accept={ACCEPTED} multiple hidden onChange={(event) => { add(event.target.files); event.target.value = '' }} />
-      </div>
     </div>
   )
 }
